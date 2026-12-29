@@ -1,0 +1,6 @@
+{
+  "name": "WiFi Killer",
+  "description": "Automatic Namaz Scheduler that controls your home WiFi router radio during the five daily Islamic prayer times and restores it afterward.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

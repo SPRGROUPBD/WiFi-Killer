@@ -1,0 +1,10 @@
+<resources>
+    <string name="app_name">WiFi Killer</string>
+    <string name="app_tagline">Pray on Time. Stay Focused.</string>
+    <string name="notification_channel_prayer_name">Prayer Time Alerts</string>
+    <string name="notification_channel_prayer_desc">Upcoming Salah reminders</string>
+    <string name="notification_channel_wifi_name">Router WiFi Control</string>
+    <string name="notification_channel_wifi_desc">Router WiFi disconnect and reconnect updates</string>
+    <string name="notification_channel_status_name">Router &amp; Schedule Status</string>
+    <string name="notification_channel_status_desc">Router connection, compatibility, and schedule sync alerts</string>
+</resources>
