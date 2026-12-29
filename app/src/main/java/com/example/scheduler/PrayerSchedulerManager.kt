@@ -11,6 +11,7 @@ import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
+import com.example.adhan.AdhanPreferences
 import com.example.data.db.ExecutionMode
 import com.example.data.db.PrayerName
 import com.example.data.db.WiFiKillerRepository
@@ -25,6 +26,7 @@ import java.util.concurrent.TimeUnit
 
 enum class ScheduledActionType {
     UPCOMING_ALERT,
+    ADHAN_PLAY,
     WIFI_OFF,
     WIFI_ON
 }
@@ -33,7 +35,8 @@ class PrayerSchedulerManager(
     private val context: Context,
     private val repository: WiFiKillerRepository,
     private val prayerEngine: PrayerTimeEngine,
-    private val routerManager: RouterManager
+    private val routerManager: RouterManager,
+    private val adhanPreferences: AdhanPreferences? = null
 ) {
     private val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager
     private val workManager: WorkManager
@@ -88,6 +91,16 @@ class PrayerSchedulerManager(
                             triggerAtMillis = alertAt,
                             prayer = w.prayerName,
                             action = ScheduledActionType.UPCOMING_ALERT,
+                            dateStr = w.date,
+                            bandsCsv = w.bands.joinToString(",") { it.name }
+                        )
+                    }
+                    val adhanEnabled = adhanPreferences?.isEnabledNow() ?: true
+                    if (adhanEnabled && w.prayerTimeMillis > now) {
+                        scheduleTrigger(
+                            triggerAtMillis = w.prayerTimeMillis,
+                            prayer = w.prayerName,
+                            action = ScheduledActionType.ADHAN_PLAY,
                             dateStr = w.date,
                             bandsCsv = w.bands.joinToString(",") { it.name }
                         )

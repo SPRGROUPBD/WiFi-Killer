@@ -31,7 +31,9 @@ import androidx.compose.material.icons.filled.Router
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Smartphone
+import androidx.compose.material.icons.filled.StopCircle
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material.icons.filled.WifiOff
 import androidx.compose.material3.Button
@@ -87,7 +89,8 @@ fun DashboardScreen(
     onTogglePrayerEnabled: (PrayerScheduleEntity, Boolean) -> Unit,
     onOpenManualControl: () -> Unit,
     onOpenWifiPanel: () -> Unit,
-    onTogglePhoneWifi: (Boolean) -> Unit
+    onTogglePhoneWifi: (Boolean) -> Unit,
+    onStopAdhan: () -> Unit
 ) {
     val lang = state.settings.language
     val strings = UiText.of(lang)
@@ -263,6 +266,55 @@ fun DashboardScreen(
                                     color = Color.White
                                 )
                             }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Live Adhan Playback Banner (only shown while all_ajan.mp3 is playing)
+        if (state.isAdhanPlaying) {
+            item {
+                val label = state.activeAdhanPrayer?.let { raw ->
+                    runCatching { AppStrings.prayerName(PrayerName.valueOf(raw), lang) }
+                        .getOrElse { if (isBn && raw == "TEST") "টেস্ট" else raw }
+                }.orEmpty()
+                SectionCard {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.VolumeUp,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.tertiary
+                            )
+                            Spacer(Modifier.width(10.dp))
+                            Column {
+                                Text(
+                                    text = if (isBn) "আযান চলছে ($label)" else "Adhan Playing ($label)",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = if (isBn) "বন্ধ করতে স্টপ ট্যাপ করুন" else "Tap Stop to silence playback",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        FilledTonalButton(
+                            onClick = onStopAdhan,
+                            modifier = Modifier.testTag("dashboard_stop_adhan_button")
+                        ) {
+                            Icon(Icons.Default.StopCircle, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(if (isBn) "বন্ধ" else "Stop")
                         }
                     }
                 }
@@ -546,14 +598,6 @@ private fun PrayerScheduleCard(
                         style = MaterialTheme.typography.labelLarge.copy(fontFamily = JetBrainsMono),
                         color = MaterialTheme.colorScheme.primary
                     )
-                    if (window.isManuallyEdited) {
-                        Spacer(Modifier.width(6.dp))
-                        StatusPill(
-                            label = if (isBn) "কাস্টম" else "Edited",
-                            containerColor = MaterialTheme.colorScheme.tertiaryContainer,
-                            contentColor = MaterialTheme.colorScheme.onTertiaryContainer
-                        )
-                    }
                 }
                 Spacer(Modifier.height(4.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {

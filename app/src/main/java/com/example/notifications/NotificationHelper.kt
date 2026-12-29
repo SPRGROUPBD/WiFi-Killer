@@ -47,7 +47,16 @@ class NotificationHelper(private val context: Context) {
             description = context.getString(R.string.notification_channel_status_desc)
         }
 
-        manager.createNotificationChannels(listOf(prayerChannel, wifiChannel, statusChannel))
+        val adhanChannel = NotificationChannel(
+            CHANNEL_ADHAN,
+            context.getString(R.string.notification_channel_adhan_name),
+            NotificationManager.IMPORTANCE_HIGH
+        ).apply {
+            description = context.getString(R.string.notification_channel_adhan_desc)
+            setSound(null, null)
+        }
+
+        manager.createNotificationChannels(listOf(prayerChannel, wifiChannel, statusChannel, adhanChannel))
     }
 
     fun hasNotificationPermission(): Boolean {
@@ -219,5 +228,6 @@ class NotificationHelper(private val context: Context) {
         const val CHANNEL_PRAYER = "prayer_alerts"
         const val CHANNEL_WIFI = "wifi_control_events"
         const val CHANNEL_STATUS = "router_status"
+        const val CHANNEL_ADHAN = "adhan_playback"
     }
 }

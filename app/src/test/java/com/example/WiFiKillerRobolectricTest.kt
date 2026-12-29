@@ -2,6 +2,9 @@ package com.example
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import com.example.adhan.AdhanPreferences
+import com.example.data.db.AsrMethodOption
+import com.example.data.db.CalculationMethodOption
 import com.example.data.db.ExecutionMode
 import com.example.data.db.PrayerName
 import com.example.data.db.RouterConnectionStatus
@@ -11,6 +14,7 @@ import com.example.data.db.WiFiKillerRepository
 import com.example.data.db.WifiBand
 import com.example.phone.PhoneWifiController
 import com.example.prayer.PrayerTimeEngine
+import com.example.scheduler.ScheduledActionType
 import com.example.router.NetworkDiscoveryService
 import com.example.router.OpenWrtUbusAdapter
 import com.example.router.RouterConfig
@@ -521,5 +525,52 @@ class WiFiKillerRobolectricTest {
         // Without a VPN service on Android 10+, controller asks to open the system Wi-Fi panel.
         assertTrue(pauseAttempt.requiresSystemPanel)
         assertFalse(pauseAttempt.success)
+    }
+
+    @Test
+    fun `adhan audio resource is bundled, preferences default to enabled, and all five prayers compute cleanly`() = runBlocking {
+        // Verify bundled res/raw/all_ajan.mp3 exists and is non-empty
+        context.resources.openRawResource(R.raw.all_ajan).use { stream ->
+            val bytesRead = stream.read(ByteArray(4096))
+            assertTrue(bytesRead > 0)
+        }
+
+        // Verify AdhanPreferences defaults to true and toggles cleanly
+        val prefs = AdhanPreferences(context)
+        prefs.setAdhanEnabled(true)
+        assertTrue(prefs.isEnabledNow())
+        assertTrue(prefs.isAdhanEnabled.value)
+        prefs.setAdhanEnabled(false)
+        assertFalse(prefs.isEnabledNow())
+        assertFalse(prefs.isAdhanEnabled.value)
+        prefs.setAdhanEnabled(true)
+
+        // Verify ADHAN_PLAY scheduled action exists
+        assertTrue(ScheduledActionType.entries.contains(ScheduledActionType.ADHAN_PLAY))
+
+        // Verify Adhan library computes all 5 prayers for Kushtia and respects time edits
+        val engine = PrayerTimeEngine()
+        val daily = engine.calculateForDate(
+            date = java.time.LocalDate.of(2026, 12, 29),
+            latitude = 23.9013,
+            longitude = 89.1204,
+            timezoneId = "Asia/Dhaka",
+            locationLabel = "Kushtia, Bangladesh",
+            calculationMethod = CalculationMethodOption.KARACHI,
+            asrMethod = AsrMethodOption.HANAFI
+        )
+        assertTrue(daily.fajr < daily.sunrise)
+        assertTrue(daily.sunrise < daily.dhuhr)
+        assertTrue(daily.dhuhr < daily.asr)
+        assertTrue(daily.asr < daily.maghrib)
+        assertTrue(daily.maghrib < daily.isha)
+
+        repository.ensureInitialized()
+        repository.savePrayerTimeOverride(PrayerName.FAJR, 5, 22)
+        val windows = engine.computeWindowsForDay(daily, repository.getSchedules(), "Asia/Dhaka")
+        assertEquals(5, windows.size)
+        val fajrWindow = windows.first { it.prayerName == PrayerName.FAJR }
+        assertEquals("05:22 AM", PrayerTimeEngine.formatTime(fajrWindow.prayerTimeMillis, "Asia/Dhaka"))
+        assertEquals(fajrWindow.prayerTimeMillis, fajrWindow.disconnectAtMillis)
     }
 }

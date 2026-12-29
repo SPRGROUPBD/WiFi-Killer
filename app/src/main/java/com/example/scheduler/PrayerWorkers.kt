@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import com.example.WiFiKillerApp
+import com.example.adhan.AdhanPlaybackService
 import com.example.data.db.PrayerName
 
 class PrayerExecutionWorker(
@@ -77,6 +78,29 @@ class PrayerExecutionWorker(
                 prayerName = prayer.name,
                 action = "UPCOMING_ALERT",
                 routerStatus = "Notified",
+                executionStatus = "SUCCESS",
+                eventKey = eventKey
+            )
+            return Result.success()
+        }
+
+        if (action == ScheduledActionType.ADHAN_PLAY) {
+            if (!container.adhanPreferences.isEnabledNow()) {
+                repository.logEvent(
+                    prayerName = prayer.name,
+                    action = "ADHAN_PLAY",
+                    routerStatus = "Adhan Disabled",
+                    executionStatus = "SKIPPED",
+                    errorMessage = "Adhan audio is disabled in settings",
+                    eventKey = eventKey
+                )
+                return Result.success()
+            }
+            AdhanPlaybackService.play(applicationContext, prayer.name, lang)
+            repository.logEvent(
+                prayerName = prayer.name,
+                action = "ADHAN_PLAY",
+                routerStatus = "all_ajan.mp3",
                 executionStatus = "SUCCESS",
                 eventKey = eventKey
             )

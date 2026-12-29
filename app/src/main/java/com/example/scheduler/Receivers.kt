@@ -9,6 +9,8 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.OutOfQuotaPolicy
 import androidx.work.WorkManager
 import com.example.WiFiKillerApp
+import com.example.adhan.AdhanPlaybackService
+import com.example.data.db.PrayerName
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -21,6 +23,54 @@ class ScheduleAlarmReceiver : BroadcastReceiver() {
         val bands = intent.getStringExtra(PrayerSchedulerManager.EXTRA_BANDS).orEmpty()
         val eventKey = intent.getStringExtra(PrayerSchedulerManager.EXTRA_EVENT_KEY)
             ?: "${dateStr}_${prayer}_${action}"
+
+        if (action == ScheduledActionType.ADHAN_PLAY.name) {
+            val app = context.applicationContext as? WiFiKillerApp
+            if (app != null) {
+                val pendingResult = goAsync()
+                CoroutineScope(Dispatchers.IO).launch {
+                    try {
+                        val container = app.container
+                        val repository = container.repository
+                        if (!repository.wasEventAlreadyExecuted(eventKey) &&
+                            container.adhanPreferences.isEnabledNow()
+                        ) {
+                            val settings = repository.getSettings()
+                            val prayerEnum = runCatching { PrayerName.valueOf(prayer) }.getOrNull()
+                            val schedule = prayerEnum?.let { p ->
+                                repository.getSchedules().firstOrNull { it.prayerName == p }
+                            }
+                            val now = System.currentTimeMillis()
+                            val allowed = settings.masterAutomationEnabled &&
+                                settings.automationPausedUntil <= now &&
+                                (schedule?.enabled != false)
+                            if (allowed) {
+                                AdhanPlaybackService.play(context.applicationContext, prayer, settings.language)
+                                repository.logEvent(
+                                    prayerName = prayer,
+                                    action = "ADHAN_PLAY",
+                                    routerStatus = "all_ajan.mp3",
+                                    executionStatus = "SUCCESS",
+                                    eventKey = eventKey
+                                )
+                            } else {
+                                repository.logEvent(
+                                    prayerName = prayer,
+                                    action = "ADHAN_PLAY",
+                                    routerStatus = "Skipped",
+                                    executionStatus = "SKIPPED",
+                                    errorMessage = "Automation paused or prayer disabled",
+                                    eventKey = eventKey
+                                )
+                            }
+                        }
+                    } finally {
+                        pendingResult.finish()
+                    }
+                }
+                return
+            }
+        }
 
         val data = Data.Builder()
             .putString(PrayerSchedulerManager.EXTRA_PRAYER, prayer)

@@ -26,8 +26,11 @@ import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.MyLocation
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.RestartAlt
+import androidx.compose.material.icons.filled.StopCircle
+import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenuItem
@@ -95,7 +98,10 @@ fun PrayerTimesScreen(
     onOpenSchedulePreview: () -> Unit,
     onOpenPrayerConfig: (PrayerName) -> Unit,
     onEditPrayerTime: (PrayerName, Int, Int) -> Unit,
-    onResetPrayerTime: (PrayerName) -> Unit
+    onResetPrayerTime: (PrayerName) -> Unit,
+    onToggleAdhan: (Boolean) -> Unit,
+    onTestAdhan: () -> Unit,
+    onStopAdhan: () -> Unit
 ) {
     val lang = state.settings.language
     val strings = UiText.of(lang)
@@ -223,7 +229,7 @@ fun PrayerTimesScreen(
 
                     if (todayTimes != null) {
                         Text(
-                            text = "${if (isBn) "সূর্যোদয়" else "Sunrise"}: ${PrayerTimeEngine.formatTime(todayTimes.sunrise, state.settings.timezoneId)}",
+                            text = "${if (isBn) "সূর্যোদয়" else "Sunrise"}: ${PrayerTimeEngine.formatTime(todayTimes.sunrise, state.settings.timezoneId)} • ${if (isBn) "Adhan গণনা" else "Calculated by Adhan"}",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -238,20 +244,10 @@ fun PrayerTimesScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Text(
-                                            text = AppStrings.prayerName(w.prayerName, lang),
-                                            style = MaterialTheme.typography.titleMedium
-                                        )
-                                        if (w.isManuallyEdited) {
-                                            Spacer(Modifier.width(8.dp))
-                                            StatusPill(
-                                                label = if (isBn) "কাস্টম" else "Edited",
-                                                containerColor = MaterialTheme.colorScheme.tertiaryContainer,
-                                                contentColor = MaterialTheme.colorScheme.onTertiaryContainer
-                                            )
-                                        }
-                                    }
+                                    Text(
+                                        text = AppStrings.prayerName(w.prayerName, lang),
+                                        style = MaterialTheme.typography.titleMedium
+                                    )
                                     Text(
                                         text = "WiFi OFF ${PrayerTimeEngine.formatTime(w.disconnectAtMillis, state.settings.timezoneId)} → ON ${PrayerTimeEngine.formatTime(w.reconnectAtMillis, state.settings.timezoneId)}",
                                         style = MaterialTheme.typography.bodyMedium,
@@ -277,6 +273,77 @@ fun PrayerTimesScreen(
                                     }
                                 }
                             }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Adhan Audio Card (All 5 Prayers — bundled all_ajan.mp3)
+        item {
+            SectionCard {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.VolumeUp,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Column {
+                                Text(
+                                    text = if (isBn) "৫ ওয়াক্তে আযান" else "Adhan Audio (All 5 Prayers)",
+                                    style = MaterialTheme.typography.titleMedium
+                                )
+                                Text(
+                                    text = if (isBn) {
+                                        "ফজর, যোহর, আসর, মাগরিব ও ইশা — সব ওয়াক্তে স্বয়ংক্রিয়ভাবে আযান বাজবে"
+                                    } else {
+                                        "Plays all_ajan.mp3 automatically at Fajr, Dhuhr, Asr, Maghrib & Isha"
+                                    },
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        Switch(
+                            checked = state.isAdhanEnabled,
+                            onCheckedChange = onToggleAdhan,
+                            modifier = Modifier.testTag("prayers_adhan_switch")
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = { if (state.isAdhanPlaying) onStopAdhan() else onTestAdhan() },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("prayers_test_adhan_button")
+                        ) {
+                            Icon(
+                                imageVector = if (state.isAdhanPlaying) Icons.Default.StopCircle else Icons.Default.PlayArrow,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                if (state.isAdhanPlaying) {
+                                    if (isBn) "আযান বন্ধ করুন" else "Stop Adhan"
+                                } else {
+                                    if (isBn) "আযান টেস্ট করুন" else "Test Adhan"
+                                }
+                            )
                         }
                     }
                 }
@@ -551,23 +618,13 @@ fun PrayerScheduleSettingsScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text(
-                                        text = if (isBn) "নামাজের সময়" else "Prayer Time",
-                                        style = MaterialTheme.typography.titleMedium
-                                    )
-                                    if (hasExact || adjustmentMinutes != 0) {
-                                        Spacer(Modifier.width(8.dp))
-                                        StatusPill(
-                                            label = if (isBn) "কাস্টম" else "Edited",
-                                            containerColor = MaterialTheme.colorScheme.tertiaryContainer,
-                                            contentColor = MaterialTheme.colorScheme.onTertiaryContainer
-                                        )
-                                    }
-                                }
+                                Text(
+                                    text = if (isBn) "নামাজের সময়" else "Prayer Time",
+                                    style = MaterialTheme.typography.titleMedium
+                                )
                                 if (selectedWindow != null && (hasExact || adjustmentMinutes != 0)) {
                                     Text(
-                                        text = "${if (isBn) "অটো সময়:" else "Auto time:"} ${PrayerTimeEngine.formatTime(selectedWindow.autoPrayerTimeMillis, state.settings.timezoneId)}",
+                                        text = "${if (isBn) "হিসাব সময়:" else "Calculated:"} ${PrayerTimeEngine.formatTime(selectedWindow.autoPrayerTimeMillis, state.settings.timezoneId)}",
                                         style = MaterialTheme.typography.bodyMedium,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -709,9 +766,13 @@ fun PrayerScheduleSettingsScreen(
                         ) {
                             Text(
                                 text = if (overrideHour != null && overrideMinute != null) {
-                                    if (isBn) "কাস্টম সময় সেট করা আছে" else "Exact time override active"
+                                    if (isBn) "নামাজের সময় সেট করা আছে" else "Time adjustment"
                                 } else {
-                                    "Manual Adjustment: ${if (adjustmentMinutes >= 0) "+$adjustmentMinutes" else "$adjustmentMinutes"} min"
+                                    if (isBn) {
+                                        "সময় সমন্বয়: ${if (adjustmentMinutes >= 0) "+$adjustmentMinutes" else "$adjustmentMinutes"} মি."
+                                    } else {
+                                        "Time Adjustment: ${if (adjustmentMinutes >= 0) "+$adjustmentMinutes" else "$adjustmentMinutes"} min"
+                                    }
                                 },
                                 style = MaterialTheme.typography.bodyLarge
                             )

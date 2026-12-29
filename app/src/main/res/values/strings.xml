@@ -7,4 +7,6 @@
     <string name="notification_channel_wifi_desc">Router WiFi disconnect and reconnect updates</string>
     <string name="notification_channel_status_name">Router &amp; Schedule Status</string>
     <string name="notification_channel_status_desc">Router connection, compatibility, and schedule sync alerts</string>
+    <string name="notification_channel_adhan_name">Adhan Audio Playback</string>
+    <string name="notification_channel_adhan_desc">Plays Adhan audio at prayer times with a Stop control</string>
 </resources>

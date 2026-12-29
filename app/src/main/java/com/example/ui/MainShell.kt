@@ -257,7 +257,8 @@ fun MainShell(viewModel: MainViewModel) {
                                 },
                                 onOpenManualControl = { navigateTopTab(ManualControlRoute) },
                                 onOpenWifiPanel = viewModel::openSystemWifiPanel,
-                                onTogglePhoneWifi = viewModel::togglePhoneWifi
+                                onTogglePhoneWifi = viewModel::togglePhoneWifi,
+                                onStopAdhan = viewModel::stopAdhan
                             )
                         }
 
@@ -275,7 +276,10 @@ fun MainShell(viewModel: MainViewModel) {
                                     navController.navigate(PrayerScheduleSettingsRoute(prayer.order))
                                 },
                                 onEditPrayerTime = viewModel::setPrayerTimeOverride,
-                                onResetPrayerTime = viewModel::resetPrayerTimeToAuto
+                                onResetPrayerTime = viewModel::resetPrayerTimeToAuto,
+                                onToggleAdhan = viewModel::setAdhanEnabled,
+                                onTestAdhan = viewModel::testAdhan,
+                                onStopAdhan = viewModel::stopAdhan
                             )
                         }
 
@@ -337,6 +341,9 @@ fun MainShell(viewModel: MainViewModel) {
                                 onSetTheme = viewModel::setTheme,
                                 onSetNotifications = viewModel::setNotificationsEnabled,
                                 onSetAlertMinutes = viewModel::setUpcomingAlertMinutes,
+                                onToggleAdhan = viewModel::setAdhanEnabled,
+                                onTestAdhan = viewModel::testAdhan,
+                                onStopAdhan = viewModel::stopAdhan,
                                 onOpenAutomationSettings = { navController.navigate(AutomationSettingsRoute) },
                                 onOpenAbout = { navController.navigate(AboutRoute) }
                             )

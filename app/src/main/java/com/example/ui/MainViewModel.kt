@@ -1,8 +1,11 @@
 package com.example.ui
 
+import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.example.adhan.AdhanPlaybackService
+import com.example.adhan.AdhanPreferences
 import com.example.data.db.AppLanguage
 import com.example.data.db.AppSettingsEntity
 import com.example.data.db.AsrMethodOption
@@ -65,16 +68,21 @@ data class MainUiState(
     val isKeystoreReady: Boolean = true,
     val canScheduleExactAlarms: Boolean = true,
     val isPhoneWifiPaused: Boolean = false,
-    val isLegacyPhoneWifiSupported: Boolean = false
+    val isLegacyPhoneWifiSupported: Boolean = false,
+    val isAdhanEnabled: Boolean = true,
+    val isAdhanPlaying: Boolean = false,
+    val activeAdhanPrayer: String? = null
 )
 
 class MainViewModel(
+    private val appContext: Context,
     private val repository: WiFiKillerRepository,
     private val prayerEngine: PrayerTimeEngine,
     private val locationService: LocationService,
     private val networkDiscovery: NetworkDiscoveryService,
     private val routerManager: RouterManager,
     private val phoneWifiController: PhoneWifiController,
+    private val adhanPreferences: AdhanPreferences,
     private val schedulerManager: PrayerSchedulerManager,
     private val isKeystoreReady: Boolean
 ) : ViewModel() {
@@ -120,11 +128,20 @@ class MainViewModel(
         DiagnosticsData(compat, probe, sync, locBusy, ready)
     }
 
+    private val adhanFlow = combine(
+        adhanPreferences.isAdhanEnabled,
+        AdhanPlaybackService.isPlaying,
+        AdhanPlaybackService.activePrayer
+    ) { enabled, playing, activePrayer ->
+        AdhanUiData(enabled, playing, activePrayer)
+    }
+
     val uiState: StateFlow<MainUiState> = combine(
         baseDataFlow,
         transientFlow,
-        diagnosticsFlow
-    ) { base, tr, diag ->
+        diagnosticsFlow,
+        adhanFlow
+    ) { base, tr, diag, adhan ->
         val todayStr = LocalDate.now(safeZone(base.settings.timezoneId)).toString()
         val todayTimes = base.week.firstOrNull { it.date == todayStr } ?: base.week.firstOrNull()
         val tomorrowTimes = base.week.firstOrNull { it.date > todayStr }
@@ -178,7 +195,10 @@ class MainViewModel(
             isKeystoreReady = isKeystoreReady,
             canScheduleExactAlarms = schedulerManager.canScheduleExactAlarms(),
             isPhoneWifiPaused = phonePaused,
-            isLegacyPhoneWifiSupported = phoneWifiController.isLegacyDirectWifiSupported()
+            isLegacyPhoneWifiSupported = phoneWifiController.isLegacyDirectWifiSupported(),
+            isAdhanEnabled = adhan.enabled,
+            isAdhanPlaying = adhan.playing,
+            activeAdhanPrayer = adhan.activePrayer
         )
     }.stateIn(
         scope = viewModelScope,
@@ -214,6 +234,32 @@ class MainViewModel(
 
     fun openSystemWifiPanel() {
         phoneWifiController.openSystemWifiPanel()
+    }
+
+    fun setAdhanEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            adhanPreferences.setAdhanEnabled(enabled)
+            if (!enabled) {
+                AdhanPlaybackService.stop(appContext)
+            }
+            schedulerManager.rescheduleAll()
+            routerFeedbackFlow.value = if (enabled) {
+                "Adhan audio enabled for all 5 prayers."
+            } else {
+                "Adhan audio turned off."
+            }
+        }
+    }
+
+    fun testAdhan() {
+        viewModelScope.launch {
+            val lang = repository.getSettings().language
+            AdhanPlaybackService.play(appContext, "TEST", lang)
+        }
+    }
+
+    fun stopAdhan() {
+        AdhanPlaybackService.stop(appContext)
     }
 
     fun enablePhoneAutoDisconnectMode() {
@@ -761,16 +807,24 @@ class MainViewModel(
         val ready: Boolean
     )
 
+    private data class AdhanUiData(
+        val enabled: Boolean,
+        val playing: Boolean,
+        val activePrayer: String?
+    )
+
     class Factory(private val container: AppContainer) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
             return MainViewModel(
+                appContext = container.appContext,
                 repository = container.repository,
                 prayerEngine = container.prayerEngine,
                 locationService = container.locationService,
                 networkDiscovery = container.networkDiscovery,
                 routerManager = container.routerManager,
                 phoneWifiController = container.phoneWifiController,
+                adhanPreferences = container.adhanPreferences,
                 schedulerManager = container.schedulerManager,
                 isKeystoreReady = container.cipher.isHardwareBackedOrKeystoreReady()
             ) as T

@@ -22,7 +22,10 @@ import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.StopCircle
+import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
@@ -202,6 +205,9 @@ fun AppSettingsScreen(
     onSetTheme: (ThemePreference) -> Unit,
     onSetNotifications: (Boolean) -> Unit,
     onSetAlertMinutes: (Int) -> Unit,
+    onToggleAdhan: (Boolean) -> Unit,
+    onTestAdhan: () -> Unit,
+    onStopAdhan: () -> Unit,
     onOpenAutomationSettings: () -> Unit,
     onOpenAbout: () -> Unit
 ) {
@@ -289,6 +295,68 @@ fun AppSettingsScreen(
                                 label = { Text(if (mins == 0) "Off" else "$mins m") }
                             )
                         }
+                    }
+                }
+            }
+        }
+
+        // Adhan Audio Playback (All 5 Prayers)
+        item {
+            SectionCard {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Default.VolumeUp, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                            Spacer(Modifier.width(8.dp))
+                            Column {
+                                Text(
+                                    text = if (isBn) "৫ ওয়াক্তে আযান" else "Adhan Audio (All 5 Prayers)",
+                                    style = MaterialTheme.typography.titleMedium
+                                )
+                                Text(
+                                    text = if (isBn) {
+                                        "ফজর, যোহর, আসর, মাগরিব ও ইশায় all_ajan.mp3 বাজবে"
+                                    } else {
+                                        "Plays bundled all_ajan.mp3 at Fajr, Dhuhr, Asr, Maghrib & Isha"
+                                    },
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        Switch(
+                            checked = state.isAdhanEnabled,
+                            onCheckedChange = onToggleAdhan,
+                            modifier = Modifier.testTag("settings_adhan_switch")
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = { if (state.isAdhanPlaying) onStopAdhan() else onTestAdhan() },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("settings_test_adhan_button")
+                    ) {
+                        Icon(
+                            imageVector = if (state.isAdhanPlaying) Icons.Default.StopCircle else Icons.Default.PlayArrow,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            if (state.isAdhanPlaying) {
+                                if (isBn) "আযান বন্ধ করুন" else "Stop Adhan"
+                            } else {
+                                if (isBn) "আযান টেস্ট করুন" else "Test Adhan"
+                            }
+                        )
                     }
                 }
             }
@@ -400,6 +468,7 @@ fun AboutScreen(
                         }
                         Text(
                             text = "• Zero external servers, accounts, VPNs, or telemetry.\n" +
+                                "• Plays the bundled all_ajan.mp3 Adhan automatically at all 5 prayer times (Fajr, Dhuhr, Asr, Maghrib, Isha).\n" +
                                 "• On Android 8–9, toggles phone Wi-Fi directly at prayer time.\n" +
                                 "• On Android 10+, sends prayer-time notifications that open the official Android Wi-Fi panel for 1-tap toggling.\n" +
                                 "• Astronomical prayer calculations powered by Batoulapps Adhan (offline).",
