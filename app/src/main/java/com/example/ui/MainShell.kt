@@ -279,6 +279,8 @@ fun MainShell(viewModel: MainViewModel) {
                                 state = state,
                                 onBack = { navController.popBackStack() },
                                 onDetectGateway = viewModel::refreshNetworkInfo,
+                                onAutoDetectBrand = viewModel::probeRouterBrand,
+                                onRefreshStatus = viewModel::refreshRouterStatus,
                                 onTestAndSave = viewModel::testAndSaveRouter,
                                 onOpenCompatibility = { navController.navigate(RouterCompatibilityRoute) }
                             )
@@ -289,6 +291,8 @@ fun MainShell(viewModel: MainViewModel) {
                             RouterCompatibilityScreen(
                                 state = state,
                                 onBack = { navController.popBackStack() },
+                                onDetectGateway = viewModel::refreshNetworkInfo,
+                                onAutoDetectBrand = viewModel::probeRouterBrand,
                                 onRunCheck = viewModel::runCompatibilityCheck
                             )
                         }

@@ -12,6 +12,8 @@ import com.example.prayer.PrayerTimeEngine
 import com.example.router.NetworkDiscoveryService
 import com.example.router.OpenWrtUbusAdapter
 import com.example.router.RouterConfig
+import com.example.router.RouterManager
+import com.example.router.TendaLocalAdapter
 import com.example.router.TpLinkLocalAdapter
 import com.example.security.SecretCipher
 import com.sun.net.httpserver.HttpServer
@@ -224,6 +226,171 @@ class WiFiKillerRobolectricTest {
             val conn = adapter.testConnection(cfg)
             assertEquals(RouterConnectionStatus.UNSUPPORTED, conn.status)
             assertTrue(conn.message.contains("encrypted", ignoreCase = true))
+        } finally {
+            server.stop(0)
+        }
+    }
+
+    @Test
+    fun `openwrt adapter gracefully handles HTML DOCTYPE response from consumer router`() = runBlocking {
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/ubus") { exchange ->
+            val html = "<!DOCTYPE html><html><head><title>Tenda Wireless Router</title></head><body>Login</body></html>".toByteArray()
+            exchange.responseHeaders.add("Content-Type", "text/html")
+            exchange.sendResponseHeaders(200, html.size.toLong())
+            exchange.responseBody.use { it.write(html) }
+        }
+        server.start()
+
+        try {
+            val adapter = OpenWrtUbusAdapter(discovery)
+            val cfg = RouterConfig(
+                routerName = "Tenda on LAN",
+                routerIp = "127.0.0.1",
+                port = server.address.port,
+                useHttps = false,
+                username = "root",
+                password = "",
+                integrationType = RouterIntegrationType.OPENWRT_UBUS
+            )
+            val conn = adapter.testConnection(cfg)
+            assertEquals(RouterConnectionStatus.UNSUPPORTED, conn.status)
+            assertFalse(conn.message.contains("<!DOCTYPE"))
+            assertTrue(conn.message.contains("Tenda", ignoreCase = true))
+        } finally {
+            server.stop(0)
+        }
+    }
+
+    @Test
+    fun `tenda adapter authenticates, toggles wifi while preserving ssid, and verifies state`() = runBlocking {
+        val wifiEnabled = AtomicBoolean(true)
+        val lastSsid = StringBuilder("HomeTenda")
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/") { exchange ->
+            val html = "<!DOCTYPE html><html><title>Tenda AC10</title><body><script src=\"js/reasy-ui-1.0.3.js\"></script></body></html>".toByteArray()
+            exchange.sendResponseHeaders(200, html.size.toLong())
+            exchange.responseBody.use { it.write(html) }
+        }
+        server.createContext("/login/Auth") { exchange ->
+            val body = exchange.requestBody.bufferedReader().readText()
+            if (body.contains("password=")) {
+                exchange.responseHeaders.add("Set-Cookie", "password=ok; Path=/")
+                val resp = """{"errCode":"0"}""".toByteArray()
+                exchange.sendResponseHeaders(200, resp.size.toLong())
+                exchange.responseBody.use { it.write(resp) }
+            } else {
+                exchange.sendResponseHeaders(401, -1)
+            }
+        }
+        server.createContext("/goform/getSysStatus") { exchange ->
+            val resp = """{"model":"Tenda AC10"}""".toByteArray()
+            exchange.sendResponseHeaders(200, resp.size.toLong())
+            exchange.responseBody.use { it.write(resp) }
+        }
+        server.createContext("/goform/getStatus") { exchange ->
+            val resp = """
+                {
+                  "internetStatus": {
+                    "wanConnectType": "pppoe",
+                    "connectTime": "3074",
+                    "wanIP": "113.11.60.147",
+                    "wanMask": "255.255.255.254",
+                    "wanGateway": "113.11.62.1",
+                    "wanDns1": "8.8.8.8",
+                    "wanDns2": "1.1.1.1"
+                  },
+                  "systemInfo": {
+                    "wanMac": "04:95:E6:C3:06:8F",
+                    "softVersion": "V12.01.01.48(156)_multi"
+                  },
+                  "lanCfg": {
+                    "lanIP": "192.168.0.1"
+                  },
+                  "wifiBasicCfg": {
+                    "wifiEn": "${if (wifiEnabled.get()) "1" else "0"}",
+                    "wifiSSID": "$lastSsid"
+                  }
+                }
+            """.trimIndent().toByteArray()
+            exchange.sendResponseHeaders(200, resp.size.toLong())
+            exchange.responseBody.use { it.write(resp) }
+        }
+        server.createContext("/goform/getWifi") { exchange ->
+            val en = if (wifiEnabled.get()) "1" else "0"
+            val resp = """{"wifiEn":"$en","wifiSSID":"$lastSsid","wifiEn_5g":"$en","wifiSSID_5g":"HomeTenda_5G"}""".toByteArray()
+            exchange.sendResponseHeaders(200, resp.size.toLong())
+            exchange.responseBody.use { it.write(resp) }
+        }
+        server.createContext("/goform/setWifiBasic") { exchange ->
+            val form = exchange.requestBody.bufferedReader().readText()
+            if (form.contains("wifiEn=0")) wifiEnabled.set(false)
+            if (form.contains("wifiEn=1")) wifiEnabled.set(true)
+            val resp = """{"errCode":"0"}""".toByteArray()
+            exchange.sendResponseHeaders(200, resp.size.toLong())
+            exchange.responseBody.use { it.write(resp) }
+        }
+        server.start()
+
+        try {
+            val adapter = TendaLocalAdapter(discovery)
+            val cfg = RouterConfig(
+                routerName = "Tenda AC10",
+                routerIp = "127.0.0.1",
+                port = server.address.port,
+                useHttps = false,
+                username = "admin",
+                password = "secret",
+                integrationType = RouterIntegrationType.TENDA_LOCAL
+            )
+            val conn = adapter.testConnection(cfg)
+            assertEquals(RouterConnectionStatus.CONNECTED, conn.status)
+            assertEquals("Tenda AC10", conn.model)
+            val info = conn.radioStatus?.systemInfo
+            assertEquals("PPPoE", info?.connectionType)
+            assertEquals("51m 14s", info?.connectionDuration)
+            assertEquals("04:95:E6:C3:06:8F", info?.wanMacAddress)
+            assertEquals("192.168.0.1", info?.lanIpAddress)
+            assertEquals("V12.01.01.48(156)_multi", info?.firmwareVersion)
+            assertEquals("113.11.60.147", info?.wanIpAddress)
+            assertEquals("255.255.255.254", info?.subnetMask)
+            assertEquals("113.11.62.1", info?.defaultGateway)
+            assertEquals("8.8.8.8", info?.preferredDns)
+            assertEquals("1.1.1.1", info?.alternateDns)
+
+            val off = adapter.setWifiEnabled(cfg, enabled = false, bands = setOf(WifiBand.BAND_2_4_GHZ, WifiBand.BAND_5_GHZ))
+            assertTrue(off.success)
+            assertEquals(false, off.verifiedStateEnabled)
+            assertFalse(wifiEnabled.get())
+
+            val on = adapter.setWifiEnabled(cfg, enabled = true, bands = setOf(WifiBand.BAND_2_4_GHZ, WifiBand.BAND_5_GHZ))
+            assertTrue(on.success)
+            assertEquals(true, on.verifiedStateEnabled)
+            assertTrue(wifiEnabled.get())
+        } finally {
+            server.stop(0)
+        }
+    }
+
+    @Test
+    fun `router manager auto-detects tenda and flags public WAN IP`() = runBlocking {
+        val manager = RouterManager(repository, discovery)
+        val wanProbe = manager.detectRouterBrand("113.11.60.147", 8888, false)
+        assertFalse(wanProbe.reachable)
+        assertTrue(wanProbe.isPublicIpError)
+
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/") { exchange ->
+            val html = "<!DOCTYPE html><html><title>Tenda F3</title><body>goform</body></html>".toByteArray()
+            exchange.sendResponseHeaders(200, html.size.toLong())
+            exchange.responseBody.use { it.write(html) }
+        }
+        server.start()
+
+        try {
+            val lanProbe = manager.detectRouterBrand("127.0.0.1", server.address.port, false)
+            assertTrue(lanProbe.reachable)
+            assertEquals(RouterIntegrationType.TENDA_LOCAL, lanProbe.suggestedType)
         } finally {
             server.stop(0)
         }

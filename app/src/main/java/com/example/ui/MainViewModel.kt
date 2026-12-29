@@ -27,6 +27,7 @@ import com.example.router.CompatibilityReport
 import com.example.router.DiscoveredNetworkInfo
 import com.example.router.NativeScheduleResult
 import com.example.router.NetworkDiscoveryService
+import com.example.router.RouterBrandProbeResult
 import com.example.router.RouterConfig
 import com.example.router.RouterManager
 import com.example.router.RouterRadioStatus
@@ -57,6 +58,7 @@ data class MainUiState(
     val isRouterBusy: Boolean = false,
     val routerActionFeedback: String? = null,
     val compatibilityReport: CompatibilityReport? = null,
+    val detectedRouterProbe: RouterBrandProbeResult? = null,
     val nativeSyncResult: NativeScheduleResult? = null,
     val isLocationBusy: Boolean = false,
     val isKeystoreReady: Boolean = true,
@@ -79,6 +81,7 @@ class MainViewModel(
     private val routerBusyFlow = MutableStateFlow(false)
     private val routerFeedbackFlow = MutableStateFlow<String?>(null)
     private val compatibilityFlow = MutableStateFlow<CompatibilityReport?>(null)
+    private val routerProbeFlow = MutableStateFlow<RouterBrandProbeResult?>(null)
     private val nativeSyncFlow = MutableStateFlow<NativeScheduleResult?>(null)
     private val locationBusyFlow = MutableStateFlow(false)
     private val readyFlow = MutableStateFlow(false)
@@ -105,11 +108,12 @@ class MainViewModel(
 
     private val diagnosticsFlow = combine(
         compatibilityFlow,
+        routerProbeFlow,
         nativeSyncFlow,
         locationBusyFlow,
         readyFlow
-    ) { compat, sync, locBusy, ready ->
-        DiagnosticsData(compat, sync, locBusy, ready)
+    ) { compat, probe, sync, locBusy, ready ->
+        DiagnosticsData(compat, probe, sync, locBusy, ready)
     }
 
     val uiState: StateFlow<MainUiState> = combine(
@@ -162,6 +166,7 @@ class MainViewModel(
             isRouterBusy = tr.busy,
             routerActionFeedback = tr.feedback,
             compatibilityReport = diag.compat,
+            detectedRouterProbe = diag.probe,
             nativeSyncResult = diag.sync,
             isLocationBusy = diag.locBusy,
             isKeystoreReady = isKeystoreReady,
@@ -197,6 +202,22 @@ class MainViewModel(
 
     fun refreshNetworkInfo() {
         networkInfoFlow.value = networkDiscovery.getCurrentWifiNetworkInfo()
+    }
+
+    fun probeRouterBrand(routerIp: String, port: Int, useHttps: Boolean) {
+        viewModelScope.launch {
+            routerBusyFlow.value = true
+            try {
+                val net = networkDiscovery.getCurrentWifiNetworkInfo()
+                networkInfoFlow.value = net
+                val targetIp = routerIp.trim().ifBlank { net.gatewayIp ?: "192.168.0.1" }
+                val probe = routerManager.detectRouterBrand(targetIp, port, useHttps)
+                routerProbeFlow.value = probe
+                routerFeedbackFlow.value = probe.detail
+            } finally {
+                routerBusyFlow.value = false
+            }
+        }
     }
 
     fun completeOnboarding() {
@@ -606,6 +627,7 @@ class MainViewModel(
 
     private data class DiagnosticsData(
         val compat: CompatibilityReport?,
+        val probe: RouterBrandProbeResult?,
         val sync: NativeScheduleResult?,
         val locBusy: Boolean,
         val ready: Boolean

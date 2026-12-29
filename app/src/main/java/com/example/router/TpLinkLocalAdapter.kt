@@ -67,14 +67,29 @@ class TpLinkLocalAdapter(
             }
 
             val (httpCode, landingHtml) = probe
-            if (landingHtml.contains("tp-link", ignoreCase = true) &&
-                (landingHtml.contains("encrypt", ignoreCase = true) ||
-                    landingHtml.contains("stok", ignoreCase = true) ||
-                    landingHtml.contains("su.encrypt", ignoreCase = true))
+            val lowerHtml = landingHtml.lowercase()
+            val title = extractTitle(landingHtml)
+            if (lowerHtml.contains("tenda") && !lowerHtml.contains("tp-link")) {
+                return@withContext RouterConnectionResult(
+                    status = RouterConnectionStatus.UNSUPPORTED,
+                    model = title.ifBlank { "Tenda Router" },
+                    message = "This router appears to be a Tenda router, not TP-Link. Select Tenda (Local Web) in Router Setup."
+                )
+            }
+            val isTpLinkUi = lowerHtml.contains("tp-link") ||
+                lowerHtml.contains("tplink") ||
+                lowerHtml.contains("archer") ||
+                lowerHtml.contains("mercusys") ||
+                lowerHtml.contains("deco")
+            if (isTpLinkUi &&
+                (lowerHtml.contains("encrypt") ||
+                    lowerHtml.contains("stok") ||
+                    lowerHtml.contains("su.encrypt") ||
+                    lowerHtml.contains("webpages/login"))
             ) {
                 return@withContext RouterConnectionResult(
                     status = RouterConnectionStatus.UNSUPPORTED,
-                    model = extractTitle(landingHtml).ifBlank { "TP-Link (Modern Encrypted Web UI)" },
+                    model = title.ifBlank { "TP-Link (Modern Encrypted Web UI)" },
                     message = "This TP-Link firmware uses proprietary RSA/AES encrypted web sessions or Tether cloud APIs without a documented local radio control interface."
                 )
             }
@@ -210,14 +225,38 @@ class TpLinkLocalAdapter(
 
     override suspend fun checkCompatibility(config: RouterConfig): CompatibilityReport =
         withContext(Dispatchers.IO) {
-            val port = config.port.takeIf { it > 0 } ?: 80
-            val reachable = networkDiscovery.probeTcpPort(config.routerIp, port)
-            val checks = mutableListOf(
-                CompatibilityCheckItem(
-                    label = "Local Web Interface (Port $port)",
-                    passed = reachable,
-                    detail = if (reachable) "Port $port open" else "Port $port closed"
+            val checks = mutableListOf<CompatibilityCheckItem>()
+            val isLocal = networkDiscovery.isSafeLocalOrPrivateHost(config.routerIp)
+            checks += CompatibilityCheckItem(
+                label = "Local LAN Address Check",
+                passed = isLocal,
+                detail = if (isLocal) {
+                    "${config.routerIp} is a local LAN address"
+                } else {
+                    "${config.routerIp} is a public/WAN IP — use your Wi-Fi gateway IP (e.g., 192.168.0.1 or 192.168.1.1)"
+                }
+            )
+            if (!isLocal) {
+                return@withContext CompatibilityReport(
+                    integrationType = type,
+                    isCompatible = false,
+                    detectedModel = "Invalid WAN/Public IP",
+                    supports24GhzControl = false,
+                    supports5GhzControl = false,
+                    supportsGuestWifiControl = false,
+                    supportsNativeScheduling = false,
+                    summary = "${config.routerIp} is not a local LAN router IP.",
+                    unsupportedExplanation = "Connect to your home Wi-Fi and enter your local TP-Link gateway IP (usually 192.168.0.1 or 192.168.1.1).",
+                    checks = checks
                 )
+            }
+
+            val port = config.port.takeIf { it > 0 } ?: if (config.useHttps) 443 else 80
+            val reachable = networkDiscovery.probeTcpPort(config.routerIp, port)
+            checks += CompatibilityCheckItem(
+                label = "Local Web Interface (Port $port)",
+                passed = reachable,
+                detail = if (reachable) "Port $port open" else "Port $port closed"
             )
             if (!reachable) {
                 return@withContext CompatibilityReport(

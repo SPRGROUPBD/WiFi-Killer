@@ -35,10 +35,11 @@ object AppStrings {
     }
 
     fun integrationLabel(type: RouterIntegrationType, lang: AppLanguage): String = when (type) {
-        RouterIntegrationType.OPENWRT_UBUS -> if (lang == AppLanguage.BENGALI) "OpenWrt (ubus RPC)" else "OpenWrt (ubus RPC)"
-        RouterIntegrationType.MIKROTIK_API -> if (lang == AppLanguage.BENGALI) "MikroTik (RouterOS API)" else "MikroTik (RouterOS API)"
-        RouterIntegrationType.TPLINK_LOCAL -> if (lang == AppLanguage.BENGALI) "TP-Link (সমর্থিত মডেল)" else "TP-Link (Supported Local API)"
-        RouterIntegrationType.CUSTOM_HTTP_API -> if (lang == AppLanguage.BENGALI) "কাস্টম রাউটার API / ব্রিজ" else "Custom Local Router API"
+        RouterIntegrationType.OPENWRT_UBUS -> "OpenWrt (ubus RPC)"
+        RouterIntegrationType.MIKROTIK_API -> "MikroTik (RouterOS API)"
+        RouterIntegrationType.TENDA_LOCAL -> if (lang == AppLanguage.BENGALI) "Tenda (লোকাল ওয়েব)" else "Tenda (Local Web)"
+        RouterIntegrationType.TPLINK_LOCAL -> if (lang == AppLanguage.BENGALI) "TP-Link (লোকাল ওয়েব)" else "TP-Link (Local Web)"
+        RouterIntegrationType.CUSTOM_HTTP_API -> if (lang == AppLanguage.BENGALI) "অন্যান্য রাউটার / কাস্টম API" else "Other Router / Custom API"
     }
 
     fun connectionStatusLabel(status: RouterConnectionStatus, lang: AppLanguage): String = when (lang) {

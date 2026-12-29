@@ -43,7 +43,7 @@ class MikroTikRouterOsAdapter(
                     val res = client.execute("/system/resource/print").firstOrNull().orEmpty()
                     val model = rb["model"] ?: res["board-name"] ?: "MikroTik RouterOS"
                     val version = res["version"].orEmpty()
-                    val radioStatus = queryRadioStatus(client, model, version)
+                    val radioStatus = queryRadioStatus(client, model, version, res["uptime"].orEmpty(), config.routerIp)
                     RouterConnectionResult(
                         status = RouterConnectionStatus.CONNECTED,
                         model = model,
@@ -83,7 +83,7 @@ class MikroTikRouterOsAdapter(
                     val rb = client.execute("/system/routerboard/print").firstOrNull().orEmpty()
                     val model = rb["model"] ?: res["board-name"] ?: config.routerName
                     val version = res["version"].orEmpty()
-                    queryRadioStatus(client, model, version)
+                    queryRadioStatus(client, model, version, res["uptime"].orEmpty(), config.routerIp)
                 }
             }.getOrElse { ex ->
                 RouterRadioStatus(
@@ -126,7 +126,7 @@ class MikroTikRouterOsAdapter(
                 }
 
                 delay(700)
-                val postStatus = queryRadioStatus(client, config.routerName, "")
+                val postStatus = queryRadioStatus(client, config.routerName, "", "", config.routerIp)
                 val matchingPost = postStatus.bands.filter { it.band in bands }
                 val confirmed = matchingPost.isNotEmpty() && matchingPost.all { it.enabled == enabled }
 
@@ -386,7 +386,9 @@ class MikroTikRouterOsAdapter(
     private fun queryRadioStatus(
         client: RouterOsClient,
         model: String,
-        version: String
+        version: String,
+        uptime: String,
+        lanIp: String
     ): RouterRadioStatus {
         val bands = discoverWirelessInterfaces(client).map { iface ->
             RouterBandState(
@@ -396,12 +398,23 @@ class MikroTikRouterOsAdapter(
                 ssid = iface.ssid
             )
         }
+        val dns = runCatching { client.execute("/ip/dns/print").firstOrNull() }.getOrNull()
+        val dnsList = dns?.get("servers")?.split(",")?.map { it.trim() }?.filter { it.isNotEmpty() }.orEmpty()
+        val sysInfo = RouterSystemInfo(
+            connectionDuration = uptime,
+            lanIpAddress = lanIp.trim(),
+            firmwareVersion = version,
+            preferredDns = dnsList.getOrNull(0).orEmpty(),
+            alternateDns = dnsList.getOrNull(1).orEmpty()
+        ).takeIf { it.hasAnyData() }
+
         return RouterRadioStatus(
             reachable = true,
             authenticated = true,
             routerModel = model,
             firmwareVersion = version,
-            bands = bands
+            bands = bands,
+            systemInfo = sysInfo
         )
     }
 

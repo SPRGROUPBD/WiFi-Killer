@@ -25,13 +25,40 @@ data class RouterBandState(
     val ssid: String? = null
 )
 
+data class RouterSystemInfo(
+    val connectionType: String = "",
+    val connectionDuration: String = "",
+    val wanMacAddress: String = "",
+    val lanIpAddress: String = "",
+    val firmwareVersion: String = "",
+    val wanIpAddress: String = "",
+    val subnetMask: String = "",
+    val defaultGateway: String = "",
+    val preferredDns: String = "",
+    val alternateDns: String = ""
+) {
+    fun hasAnyData(): Boolean = listOf(
+        connectionType,
+        connectionDuration,
+        wanMacAddress,
+        lanIpAddress,
+        firmwareVersion,
+        wanIpAddress,
+        subnetMask,
+        defaultGateway,
+        preferredDns,
+        alternateDns
+    ).any { it.isNotBlank() }
+}
+
 data class RouterRadioStatus(
     val reachable: Boolean,
     val authenticated: Boolean,
     val routerModel: String,
     val firmwareVersion: String = "",
     val bands: List<RouterBandState> = emptyList(),
-    val errorMessage: String? = null
+    val errorMessage: String? = null,
+    val systemInfo: RouterSystemInfo? = null
 ) {
     val isAnyWifiEnabled: Boolean
         get() = bands.any { it.enabled }
@@ -90,6 +117,15 @@ data class NativeScheduleResult(
     val verified: Boolean,
     val installedJobCount: Int,
     val message: String
+)
+
+data class RouterBrandProbeResult(
+    val reachable: Boolean,
+    val isPublicIpError: Boolean = false,
+    val detectedBrand: String,
+    val suggestedType: RouterIntegrationType,
+    val suggestedPort: Int,
+    val detail: String
 )
 
 interface RouterAdapter {

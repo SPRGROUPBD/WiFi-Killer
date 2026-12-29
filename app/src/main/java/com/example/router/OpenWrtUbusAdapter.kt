@@ -57,14 +57,14 @@ class OpenWrtUbusAdapter(
             val loginResult = login(client, url, config.username, config.password)
             if (loginResult.isFailure) {
                 val err = loginResult.exceptionOrNull()
-                val status = if (err is AuthException) {
-                    RouterConnectionStatus.AUTH_FAILED
-                } else {
-                    RouterConnectionStatus.UNREACHABLE
+                val status = when (err) {
+                    is AuthException -> RouterConnectionStatus.AUTH_FAILED
+                    is NonUbusRouterException -> RouterConnectionStatus.UNSUPPORTED
+                    else -> RouterConnectionStatus.UNREACHABLE
                 }
                 return@withContext RouterConnectionResult(
                     status = status,
-                    model = "",
+                    model = (err as? NonUbusRouterException)?.detectedTitle.orEmpty(),
                     message = err?.message ?: "Unable to connect to OpenWrt ubus endpoint."
                 )
             }
@@ -75,7 +75,7 @@ class OpenWrtUbusAdapter(
                 board.optString("board_name", "OpenWrt Router")
             }
             val release = board.optJSONObject("release")?.optString("description").orEmpty()
-            val radioStatus = fetchRadioStatus(client, url, session, model, release)
+            val radioStatus = fetchRadioStatus(client, url, session, model, release, config.routerIp)
             val cronCapable = checkCronWriteCapability(client, url, session)
 
             RouterConnectionResult(
@@ -114,7 +114,7 @@ class OpenWrtUbusAdapter(
             val board = callUbus(client, url, session, "system", "board", JSONObject())
             val model = board.optString("model").ifBlank { config.routerName }
             val release = board.optJSONObject("release")?.optString("description").orEmpty()
-            fetchRadioStatus(client, url, session, model, release)
+            fetchRadioStatus(client, url, session, model, release, config.routerIp)
         }
 
     override suspend fun setWifiEnabled(
@@ -188,7 +188,7 @@ class OpenWrtUbusAdapter(
 
         // Wait briefly for hostapd/radio state transition and verify actual router radio state
         delay(1200)
-        val verifiedStatus = fetchRadioStatus(client, url, session, config.routerName, "")
+        val verifiedStatus = fetchRadioStatus(client, url, session, config.routerName, "", config.routerIp)
         val matchingStates = verifiedStatus.bands.filter { it.band in bands }
         val confirmed = if (matchingStates.isNotEmpty()) {
             matchingStates.all { it.enabled == enabled }
@@ -227,11 +227,37 @@ class OpenWrtUbusAdapter(
     override suspend fun checkCompatibility(config: RouterConfig): CompatibilityReport =
         withContext(Dispatchers.IO) {
             val checks = mutableListOf<CompatibilityCheckItem>()
-            val httpOpen = networkDiscovery.probeTcpPort(config.routerIp, config.port.takeIf { it > 0 } ?: 80)
+            val isLocal = networkDiscovery.isSafeLocalOrPrivateHost(config.routerIp)
+            checks += CompatibilityCheckItem(
+                label = "Local LAN Address Check",
+                passed = isLocal,
+                detail = if (isLocal) {
+                    "${config.routerIp} is a valid local LAN address"
+                } else {
+                    "${config.routerIp} is a public/WAN IP — use your phone's Wi-Fi gateway (e.g., 192.168.0.1 or 192.168.1.1)"
+                }
+            )
+            if (!isLocal) {
+                return@withContext CompatibilityReport(
+                    integrationType = type,
+                    isCompatible = false,
+                    detectedModel = "Invalid WAN/Public IP",
+                    supports24GhzControl = false,
+                    supports5GhzControl = false,
+                    supportsGuestWifiControl = false,
+                    supportsNativeScheduling = false,
+                    summary = "${config.routerIp} is not a local LAN router IP.",
+                    unsupportedExplanation = "Do not use your ISP/public IP. Connect to your home Wi-Fi and use your local router IP (192.168.0.1 or 192.168.1.1).",
+                    checks = checks
+                )
+            }
+
+            val port = config.port.takeIf { it > 0 } ?: if (config.useHttps) 443 else 80
+            val httpOpen = networkDiscovery.probeTcpPort(config.routerIp, port)
             checks += CompatibilityCheckItem(
                 label = "Local LAN Port Reachable",
                 passed = httpOpen,
-                detail = if (httpOpen) "Port ${config.port} responded on ${config.routerIp}" else "Port ${config.port} did not respond"
+                detail = if (httpOpen) "Port $port responded on ${config.routerIp}" else "Port $port did not respond"
             )
             if (!httpOpen) {
                 return@withContext CompatibilityReport(
@@ -242,7 +268,7 @@ class OpenWrtUbusAdapter(
                     supports5GhzControl = false,
                     supportsGuestWifiControl = false,
                     supportsNativeScheduling = false,
-                    summary = "Router is unreachable on ${config.routerIp}:${config.port}.",
+                    summary = "Router is unreachable on ${config.routerIp}:$port.",
                     unsupportedExplanation = "Ensure your phone is on the home WiFi and OpenWrt uhttpd/ubus is running.",
                     checks = checks
                 )
@@ -463,8 +489,10 @@ class OpenWrtUbusAdapter(
         url: String,
         session: String,
         model: String,
-        release: String
+        release: String,
+        lanIp: String
     ): RouterRadioStatus {
+        val sysInfo = fetchSystemInfo(client, url, session, release, lanIp)
         val wirelessStatus = runCatching {
             callUbus(client, url, session, "network.wireless", "status", JSONObject())
         }.getOrElse {
@@ -473,7 +501,8 @@ class OpenWrtUbusAdapter(
                 authenticated = true,
                 routerModel = model,
                 firmwareVersion = release,
-                errorMessage = it.message
+                errorMessage = it.message,
+                systemInfo = sysInfo
             )
         }
 
@@ -530,8 +559,68 @@ class OpenWrtUbusAdapter(
             authenticated = true,
             routerModel = model,
             firmwareVersion = release,
-            bands = bands
+            bands = bands,
+            systemInfo = sysInfo
         )
+    }
+
+    private fun fetchSystemInfo(
+        client: OkHttpClient,
+        url: String,
+        session: String,
+        release: String,
+        lanIp: String
+    ): RouterSystemInfo? {
+        val wan = runCatching {
+            callUbus(client, url, session, "network.interface.wan", "status", JSONObject())
+        }.getOrNull()
+        val ipv4 = wan?.optJSONArray("ipv4-address")?.optJSONObject(0)
+        val wanIp = ipv4?.optString("address").orEmpty()
+        val maskBits = ipv4?.optInt("mask", -1) ?: -1
+        val subnetMask = if (maskBits in 0..32) cidrToMask(maskBits) else ""
+        val routeArr = wan?.optJSONArray("route")
+        var gateway = ""
+        if (routeArr != null) {
+            for (i in 0 until routeArr.length()) {
+                val r = routeArr.optJSONObject(i) ?: continue
+                if (r.optString("target") == "0.0.0.0") {
+                    gateway = r.optString("nexthop")
+                    break
+                }
+            }
+        }
+        val dnsArr = wan?.optJSONArray("dns-server")
+        val uptimeSec = wan?.optLong("uptime", 0L) ?: 0L
+        val info = RouterSystemInfo(
+            connectionType = wan?.optString("proto").orEmpty().uppercase(),
+            connectionDuration = if (uptimeSec > 0L) formatUptime(uptimeSec) else "",
+            lanIpAddress = lanIp.trim(),
+            firmwareVersion = release,
+            wanIpAddress = wanIp,
+            subnetMask = subnetMask,
+            defaultGateway = gateway,
+            preferredDns = dnsArr?.optString(0).orEmpty(),
+            alternateDns = dnsArr?.optString(1).orEmpty()
+        )
+        return info.takeIf { it.hasAnyData() }
+    }
+
+    private fun cidrToMask(prefix: Int): String {
+        val mask = if (prefix == 0) 0 else -1 shl (32 - prefix)
+        return "${(mask ushr 24) and 0xFF}.${(mask ushr 16) and 0xFF}.${(mask ushr 8) and 0xFF}.${mask and 0xFF}"
+    }
+
+    private fun formatUptime(totalSeconds: Long): String {
+        val days = totalSeconds / 86_400
+        val hours = (totalSeconds % 86_400) / 3_600
+        val mins = (totalSeconds % 3_600) / 60
+        val secs = totalSeconds % 60
+        return buildString {
+            if (days > 0) append("${days}d ")
+            if (hours > 0) append("${hours}h ")
+            if (mins > 0) append("${mins}m ")
+            append("${secs}s")
+        }.trim()
     }
 
     private fun checkCronWriteCapability(client: OkHttpClient, url: String, session: String): Boolean {
@@ -627,13 +716,40 @@ class OpenWrtUbusAdapter(
             .post(payload.toString().toRequestBody(jsonMediaType))
             .build()
         client.newCall(request).execute().use { response ->
+            val body = response.body?.string().orEmpty()
+            val trimmed = body.trimStart()
+            if (trimmed.startsWith("<") || response.header("Content-Type")?.contains("html", ignoreCase = true) == true) {
+                val title = extractHtmlTitle(body)
+                val hint = when {
+                    body.contains("tenda", ignoreCase = true) -> " This looks like a Tenda router — select Tenda in Router Setup."
+                    body.contains("tp-link", ignoreCase = true) || body.contains("tplink", ignoreCase = true) ->
+                        " This looks like a TP-Link router — select TP-Link in Router Setup."
+                    else -> " Select Tenda, TP-Link, or Other Router if this is not an OpenWrt router."
+                }
+                throw NonUbusRouterException(
+                    detectedTitle = title,
+                    message = "Router returned a web page${if (title.isNotBlank()) " ($title)" else ""} instead of OpenWrt /ubus JSON-RPC.$hint"
+                )
+            }
             if (!response.isSuccessful) {
                 throw IOException("HTTP ${response.code} from $url")
             }
-            val body = response.body?.string().orEmpty()
-            return JSONObject(body)
+            if (!trimmed.startsWith("{")) {
+                throw NonUbusRouterException(
+                    detectedTitle = "",
+                    message = "Unexpected non-JSON response from $url."
+                )
+            }
+            return JSONObject(trimmed)
         }
     }
 
+    private fun extractHtmlTitle(html: String): String {
+        val m = Regex("""<title>(.*?)</title>""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+            .find(html)
+        return m?.groupValues?.getOrNull(1)?.trim()?.take(60).orEmpty()
+    }
+
     private class AuthException(message: String) : Exception(message)
+    private class NonUbusRouterException(val detectedTitle: String, message: String) : IOException(message)
 }

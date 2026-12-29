@@ -14,6 +14,7 @@ enum class PrayerName(val order: Int) {
 enum class RouterIntegrationType {
     OPENWRT_UBUS,
     MIKROTIK_API,
+    TENDA_LOCAL,
     TPLINK_LOCAL,
     CUSTOM_HTTP_API
 }
