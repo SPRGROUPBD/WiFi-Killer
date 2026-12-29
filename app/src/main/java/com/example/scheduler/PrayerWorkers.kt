@@ -88,26 +88,28 @@ class PrayerExecutionWorker(
             enabled = targetEnabled,
             prayerLabel = prayer.name
         )
+        val statusLabel = when {
+            phoneResult.success -> "SUCCESS"
+            phoneResult.requiresSystemPanel -> "INFO"
+            else -> "FAILED"
+        }
         repository.logEvent(
             prayerName = prayer.name,
             action = if (targetEnabled) "PHONE_WIFI_ON" else "PHONE_WIFI_OFF",
             routerStatus = phoneResult.methodUsed,
-            executionStatus = if (phoneResult.success) "SUCCESS" else "FAILED",
+            executionStatus = statusLabel,
             errorMessage = if (phoneResult.success) null else phoneResult.message,
             eventKey = eventKey
         )
         if (settings.notificationsEnabled) {
-            if (phoneResult.success) {
-                if (targetEnabled) {
-                    notifier.notifyPhoneWifiRestored(prayer, lang)
-                } else {
-                    notifier.notifyPhoneWifiPaused(prayer, lang)
-                }
-            } else {
-                notifier.notifyScheduleExecutionFailure(prayer, action.name, phoneResult.message, lang)
+            when {
+                phoneResult.success && targetEnabled -> notifier.notifyPhoneWifiRestored(prayer, lang)
+                phoneResult.success && !targetEnabled -> notifier.notifyPhoneWifiPaused(prayer, lang)
+                phoneResult.requiresSystemPanel -> notifier.notifyPhoneWifiPanelReminder(prayer, targetEnabled, lang)
+                else -> notifier.notifyScheduleExecutionFailure(prayer, action.name, phoneResult.message, lang)
             }
         }
-        return if (phoneResult.success) Result.success() else Result.failure()
+        return if (phoneResult.success || phoneResult.requiresSystemPanel) Result.success() else Result.failure()
     }
 }
 

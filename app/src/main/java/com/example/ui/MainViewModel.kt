@@ -65,7 +65,6 @@ data class MainUiState(
     val isKeystoreReady: Boolean = true,
     val canScheduleExactAlarms: Boolean = true,
     val isPhoneWifiPaused: Boolean = false,
-    val isPhoneVpnGranted: Boolean = false,
     val isLegacyPhoneWifiSupported: Boolean = false
 )
 
@@ -90,7 +89,6 @@ class MainViewModel(
     private val nativeSyncFlow = MutableStateFlow<NativeScheduleResult?>(null)
     private val locationBusyFlow = MutableStateFlow(false)
     private val readyFlow = MutableStateFlow(false)
-    private val phoneVpnGrantedFlow = MutableStateFlow(phoneWifiController.isVpnPermissionGranted())
 
     private val baseDataFlow = combine(
         repository.appSettings,
@@ -125,10 +123,8 @@ class MainViewModel(
     val uiState: StateFlow<MainUiState> = combine(
         baseDataFlow,
         transientFlow,
-        diagnosticsFlow,
-        phoneWifiController.isFocusVpnActive,
-        phoneVpnGrantedFlow
-    ) { base, tr, diag, vpnActive, vpnGranted ->
+        diagnosticsFlow
+    ) { base, tr, diag ->
         val todayStr = LocalDate.now(safeZone(base.settings.timezoneId)).toString()
         val todayTimes = base.week.firstOrNull { it.date == todayStr } ?: base.week.firstOrNull()
         val tomorrowTimes = base.week.firstOrNull { it.date > todayStr }
@@ -158,11 +154,7 @@ class MainViewModel(
             else -> 0L
         }
 
-        val phonePaused = if (phoneWifiController.isLegacyDirectWifiSupported()) {
-            !phoneWifiController.isPhoneWifiConnected()
-        } else {
-            vpnActive
-        }
+        val phonePaused = !phoneWifiController.isPhoneWifiConnected()
 
         MainUiState(
             isReady = diag.ready,
@@ -186,7 +178,6 @@ class MainViewModel(
             isKeystoreReady = isKeystoreReady,
             canScheduleExactAlarms = schedulerManager.canScheduleExactAlarms(),
             isPhoneWifiPaused = phonePaused,
-            isPhoneVpnGranted = vpnGranted,
             isLegacyPhoneWifiSupported = phoneWifiController.isLegacyDirectWifiSupported()
         )
     }.stateIn(
@@ -219,13 +210,10 @@ class MainViewModel(
 
     fun refreshNetworkInfo() {
         networkInfoFlow.value = networkDiscovery.getCurrentWifiNetworkInfo()
-        phoneVpnGrantedFlow.value = phoneWifiController.isVpnPermissionGranted()
     }
 
-    fun getPhoneVpnPrepareIntent() = phoneWifiController.createVpnPrepareIntent()
-
-    fun refreshPhoneVpnPermission() {
-        phoneVpnGrantedFlow.value = phoneWifiController.isVpnPermissionGranted()
+    fun openSystemWifiPanel() {
+        phoneWifiController.openSystemWifiPanel()
     }
 
     fun enablePhoneAutoDisconnectMode() {
@@ -238,11 +226,10 @@ class MainViewModel(
                 )
             }
             schedulerManager.rescheduleAll()
-            phoneVpnGrantedFlow.value = phoneWifiController.isVpnPermissionGranted()
-            routerFeedbackFlow.value = if (phoneWifiController.isVpnPermissionGranted()) {
-                "Phone Auto-Disconnect mode enabled for all prayer times."
+            routerFeedbackFlow.value = if (phoneWifiController.isLegacyDirectWifiSupported()) {
+                "Automatic Wi-Fi toggle enabled for all prayer times."
             } else {
-                "Phone Auto-Disconnect enabled. Grant Focus VPN permission once to start automatically."
+                "Prayer Wi-Fi reminders enabled. Android 10+ opens the Wi-Fi panel for 1-tap toggling."
             }
         }
     }
@@ -250,12 +237,14 @@ class MainViewModel(
     fun togglePhoneWifi(enabled: Boolean) {
         viewModelScope.launch {
             val res = phoneWifiController.setPhoneWifiEnabled(enabled, prayerLabel = "Manual")
-            phoneVpnGrantedFlow.value = phoneWifiController.isVpnPermissionGranted()
+            if (res.requiresSystemPanel) {
+                phoneWifiController.openSystemWifiPanel()
+            }
             repository.logEvent(
                 prayerName = "MANUAL",
                 action = if (enabled) "PHONE_WIFI_ON" else "PHONE_WIFI_OFF",
                 routerStatus = res.methodUsed,
-                executionStatus = if (res.success) "SUCCESS" else "FAILED",
+                executionStatus = if (res.success) "SUCCESS" else if (res.requiresSystemPanel) "INFO" else "FAILED",
                 errorMessage = if (res.success) null else res.message
             )
             routerFeedbackFlow.value = res.message

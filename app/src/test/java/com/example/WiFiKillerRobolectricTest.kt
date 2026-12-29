@@ -518,7 +518,8 @@ class WiFiKillerRobolectricTest {
         // Robolectric runs on SDK 36 (Android 10+), so direct WifiManager.setWifiEnabled is disabled.
         assertFalse(controller.isLegacyDirectWifiSupported())
         val pauseAttempt = controller.setPhoneWifiEnabled(enabled = false, prayerLabel = "Fajr")
-        // Either VPN consent is required or service started cleanly without throwing.
-        assertTrue(pauseAttempt.needsVpnConsent || pauseAttempt.success)
+        // Without a VPN service on Android 10+, controller asks to open the system Wi-Fi panel.
+        assertTrue(pauseAttempt.requiresSystemPanel)
+        assertFalse(pauseAttempt.success)
     }
 }

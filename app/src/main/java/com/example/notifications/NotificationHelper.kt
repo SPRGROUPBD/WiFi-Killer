@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
+import android.provider.Settings
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
@@ -67,9 +68,9 @@ class NotificationHelper(private val context: Context) {
             "Upcoming Prayer: ${AppStrings.prayerName(prayer, lang)}"
         }
         val body = if (lang == AppLanguage.BENGALI) {
-            "${AppStrings.prayerPossessiveBn(prayer)} নামাজের আর $minutesUntilOff মিনিট বাকি। নির্ধারিত সময়ে রাউটার WiFi বন্ধ হবে।"
+            "${AppStrings.prayerPossessiveBn(prayer)} নামাজের আর $minutesUntilOff মিনিট বাকি। সময় হলে ফোনের Wi-Fi বন্ধ করতে প্রস্তুত থাকুন।"
         } else {
-            "${AppStrings.prayerName(prayer, lang)} begins in $minutesUntilOff min. Router WiFi will pause automatically."
+            "${AppStrings.prayerName(prayer, lang)} begins in $minutesUntilOff min. Get ready to disconnect Wi-Fi for Salah."
         }
         post(1000 + prayer.order, CHANNEL_PRAYER, title, body)
     }
@@ -105,13 +106,54 @@ class NotificationHelper(private val context: Context) {
     }
 
     fun notifyPhoneWifiRestored(prayer: PrayerName, lang: AppLanguage) {
-        val title = if (lang == AppLanguage.BENGALI) "ফোনের WiFi পুনরায় চালু হয়েছে" else "Phone WiFi Reconnected"
+        val title = if (lang == AppLanguage.BENGALI) "ফোনের Wi-Fi পুনরায় চালু হয়েছে" else "Phone Wi-Fi Reconnected"
         val body = if (lang == AppLanguage.BENGALI) {
-            "${AppStrings.prayerPossessiveBn(prayer)} নামাজের সময় শেষ। ফোনের WiFi / ইন্টারনেট আবার চালু হয়েছে।"
+            "${AppStrings.prayerPossessiveBn(prayer)} নামাজের সময় শেষ। ফোনের Wi-Fi আবার চালু হয়েছে।"
         } else {
-            "${AppStrings.prayerName(prayer, lang)} duration has ended. Your phone WiFi / internet is back ON."
+            "${AppStrings.prayerName(prayer, lang)} duration has ended. Your phone Wi-Fi is back ON."
         }
         post(3100 + prayer.order, CHANNEL_WIFI, title, body)
+    }
+
+    fun notifyPhoneWifiPanelReminder(prayer: PrayerName, turnOn: Boolean, lang: AppLanguage) {
+        if (!hasNotificationPermission()) return
+        val title = if (turnOn) {
+            if (lang == AppLanguage.BENGALI) "নামাজ শেষ — Wi-Fi চালু করুন" else "Prayer Ended — Turn Wi-Fi ON"
+        } else {
+            if (lang == AppLanguage.BENGALI) "${AppStrings.prayerName(prayer, lang)} নামাজের সময় — Wi-Fi বন্ধ করুন" else "${AppStrings.prayerName(prayer, lang)} Prayer Time — Turn Wi-Fi OFF"
+        }
+        val body = if (turnOn) {
+            if (lang == AppLanguage.BENGALI) "নির্ধারিত সময় শেষ হয়েছে। নিচের বাটনে ট্যাপ করে Wi-Fi চালু করুন।" else "Your prayer window is complete. Tap below to open the Wi-Fi panel and reconnect."
+        } else {
+            if (lang == AppLanguage.BENGALI) "Android 10+ এ অ্যাপ থেকে সরাসরি Wi-Fi বন্ধ করা যায় না। নিচের বাটনে ট্যাপ করে ১ ক্লিকে বন্ধ করুন।" else "Android 10+ requires a quick tap in the system Wi-Fi panel to switch off Wi-Fi."
+        }
+        val panelIntent = Intent(
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) Settings.Panel.ACTION_WIFI else Settings.ACTION_WIFI_SETTINGS
+        ).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK
+        }
+        val id = (if (turnOn) 3200 else 2200) + prayer.order
+        val actionLabel = if (lang == AppLanguage.BENGALI) "Wi-Fi প্যানেল খুলুন" else "Open Wi-Fi Panel"
+        val pendingPanel = PendingIntent.getActivity(
+            context,
+            id,
+            panelIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val notification = NotificationCompat.Builder(context, CHANNEL_WIFI)
+            .setSmallIcon(R.drawable.ic_launcher_foreground)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setContentIntent(pendingPanel)
+            .addAction(R.drawable.ic_launcher_foreground, actionLabel, pendingPanel)
+            .setAutoCancel(true)
+            .build()
+
+        runCatching {
+            NotificationManagerCompat.from(context).notify(id, notification)
+        }
     }
 
     fun notifyRouterDisconnected(reason: String, lang: AppLanguage) {

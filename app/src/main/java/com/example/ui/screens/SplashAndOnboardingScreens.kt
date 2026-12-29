@@ -166,10 +166,10 @@ fun OnboardingScreen(
             ),
             OnboardingPage(
                 icon = Icons.Default.Smartphone,
-                titleEn = "Automatic Phone Pause & Restore",
-                titleBn = "স্বয়ংক্রিয় ফোন বিরতি ও পুনরায় চালু",
-                bodyEn = "No router setup needed. On Android 8–9 it toggles WiFi directly; on Android 10+ it uses an on-device Focus VPN to pause internet during Salah and reconnect automatically.",
-                bodyBn = "কোনো রাউটার সেটআপ লাগবে না। Android 8–9 এ সরাসরি WiFi বন্ধ/চালু হবে; Android 10+ এ লোকাল Focus VPN দিয়ে নামাজের সময় ইন্টারনেট বন্ধ হয়ে সময় শেষে অটো চালু হবে।"
+                titleEn = "Prayer-Time Wi-Fi Control",
+                titleBn = "নামাজের সময় Wi-Fi নিয়ন্ত্রণ",
+                bodyEn = "No router or VPN needed. On Android 8–9 it toggles Wi-Fi automatically; on Android 10+ it alerts you at prayer start and end with a 1-tap Wi-Fi panel button.",
+                bodyBn = "কোনো রাউটার বা VPN লাগবে না। Android 8–9 এ সরাসরি Wi-Fi বন্ধ/চালু হবে; Android 10+ এ নামাজ শুরু ও শেষে ১ ক্লিকে Wi-Fi প্যানেল খোলার নোটিফিকেশন পাবেন।"
             ),
             OnboardingPage(
                 icon = Icons.Default.Lock,

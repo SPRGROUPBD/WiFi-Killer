@@ -86,25 +86,25 @@ fun DashboardScreen(
     onOpenPrayerSchedule: (PrayerName) -> Unit,
     onTogglePrayerEnabled: (PrayerScheduleEntity, Boolean) -> Unit,
     onOpenManualControl: () -> Unit,
-    onRequestVpnConsent: () -> Unit,
+    onOpenWifiPanel: () -> Unit,
     onTogglePhoneWifi: (Boolean) -> Unit
 ) {
     val lang = state.settings.language
     val strings = UiText.of(lang)
     val isBn = lang == AppLanguage.BENGALI
-    val needsVpnPermission = !state.isLegacyPhoneWifiSupported && !state.isPhoneVpnGranted
 
     val isPaused = state.settings.automationPausedUntil > System.currentTimeMillis()
     val schedulerLabel = when {
         !state.settings.masterAutomationEnabled -> if (isBn) "বন্ধ" else "Disabled"
         isPaused -> if (isBn) "বিরতিতে" else "Paused"
-        else -> if (isBn) "ফোন অটো" else "Phone Auto"
+        state.isLegacyPhoneWifiSupported -> if (isBn) "অটো টগল" else "Auto Toggle"
+        else -> if (isBn) "প্যানেল রিমাইন্ডার" else "Wi-Fi Reminder"
     }
 
     val wifiRadioLabel = if (state.isPhoneWifiPaused) {
-        if (isBn) "বিরতিতে (বন্ধ)" else "Paused (OFF)"
+        if (isBn) "বন্ধ (OFF)" else "OFF"
     } else {
-        if (isBn) "চালু (সংযুক্ত)" else "Active (ON)"
+        if (isBn) "চালু (ON)" else "ON"
     }
 
     LazyColumn(
@@ -287,16 +287,16 @@ fun DashboardScreen(
                             Spacer(Modifier.width(10.dp))
                             Column {
                                 Text(
-                                    text = if (isBn) "ফোন WiFi অটো-বন্ধ" else "Phone Auto-Disconnect",
+                                    text = if (isBn) "ফোন Wi-Fi নিয়ন্ত্রণ" else "Phone Wi-Fi Control",
                                     style = MaterialTheme.typography.titleMedium,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
                                     text = if (state.isLegacyPhoneWifiSupported) {
-                                        if (isBn) "সরাসরি ফোন WiFi টগল (Android 8–9)" else "Direct phone WiFi toggle (Android 8–9)"
+                                        if (isBn) "সরাসরি ফোন Wi-Fi টগল (Android 8–9)" else "Direct Wi-Fi toggle (Android 8–9)"
                                     } else {
-                                        if (isBn) "লোকাল Focus VPN (ফোনের ভেতরেই কাজ করে)" else "On-device Focus VPN (local only)"
+                                        if (isBn) "নামাজের সময় Wi-Fi প্যানেল রিমাইন্ডার (Android 10+)" else "Prayer Wi-Fi panel reminder (Android 10+)"
                                     },
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -305,22 +305,22 @@ fun DashboardScreen(
                         }
 
                         StatusPill(
-                            label = when {
-                                needsVpnPermission -> if (isBn) "অনুমতি দিন" else "Needs Setup"
-                                state.isPhoneWifiPaused -> if (isBn) "বিরতিতে" else "Paused"
-                                else -> if (isBn) "প্রস্তুত" else "Ready"
+                            label = if (state.isPhoneWifiPaused) {
+                                if (isBn) "বন্ধ" else "OFF"
+                            } else {
+                                if (isBn) "চালু" else "ON"
                             },
-                            containerColor = when {
-                                needsVpnPermission -> MaterialTheme.colorScheme.errorContainer
-                                state.isPhoneWifiPaused -> MaterialTheme.colorScheme.tertiaryContainer
-                                else -> MaterialTheme.colorScheme.primaryContainer
+                            containerColor = if (state.isPhoneWifiPaused) {
+                                MaterialTheme.colorScheme.tertiaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.primaryContainer
                             },
-                            contentColor = when {
-                                needsVpnPermission -> MaterialTheme.colorScheme.onErrorContainer
-                                state.isPhoneWifiPaused -> MaterialTheme.colorScheme.onTertiaryContainer
-                                else -> MaterialTheme.colorScheme.onPrimaryContainer
+                            contentColor = if (state.isPhoneWifiPaused) {
+                                MaterialTheme.colorScheme.onTertiaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.onPrimaryContainer
                             },
-                            icon = if (needsVpnPermission) Icons.Default.ErrorOutline else Icons.Default.CheckCircle
+                            icon = if (state.isPhoneWifiPaused) Icons.Default.WifiOff else Icons.Default.CheckCircle
                         )
                     }
 
@@ -371,18 +371,18 @@ fun DashboardScreen(
                         }
                     }
 
-                    if (needsVpnPermission) {
-                        Button(
-                            onClick = onRequestVpnConsent,
+                    if (!state.isLegacyPhoneWifiSupported) {
+                        FilledTonalButton(
+                            onClick = onOpenWifiPanel,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(48.dp)
-                                .testTag("dashboard_vpn_grant_button")
+                                .testTag("dashboard_open_wifi_panel_button")
                         ) {
-                            Icon(Icons.Default.Shield, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Default.Wifi, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(8.dp))
                             Text(
-                                text = if (isBn) "Focus VPN অনুমতি দিন (একবার)" else "Grant Focus VPN Permission (Once)",
+                                text = if (isBn) "ফোনের Wi-Fi প্যানেল খুলুন" else "Open System Wi-Fi Panel",
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )

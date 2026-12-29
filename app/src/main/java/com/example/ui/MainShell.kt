@@ -96,36 +96,6 @@ fun MainShell(viewModel: MainViewModel) {
         contract = ActivityResultContracts.RequestPermission()
     ) { }
 
-    val vpnConsentLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.StartActivityForResult()
-    ) {
-        viewModel.refreshPhoneVpnPermission()
-    }
-
-    val requestPhoneVpnConsent: () -> Unit = {
-        val intent = viewModel.getPhoneVpnPrepareIntent()
-        if (intent != null) {
-            vpnConsentLauncher.launch(intent)
-        } else {
-            viewModel.refreshPhoneVpnPermission()
-        }
-    }
-
-    val onEnablePhoneMode: () -> Unit = {
-        viewModel.enablePhoneAutoDisconnectMode()
-        if (!state.isPhoneVpnGranted && !state.isLegacyPhoneWifiSupported) {
-            requestPhoneVpnConsent()
-        }
-    }
-
-    val onTogglePhoneWifi: (Boolean) -> Unit = { enabled ->
-        if (!enabled && !state.isPhoneVpnGranted && !state.isLegacyPhoneWifiSupported) {
-            requestPhoneVpnConsent()
-        } else {
-            viewModel.togglePhoneWifi(enabled)
-        }
-    }
-
     LaunchedEffect(state.settings.onboardingCompleted) {
         if (state.settings.onboardingCompleted && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             val granted = ContextCompat.checkSelfPermission(
@@ -261,9 +231,6 @@ fun MainShell(viewModel: MainViewModel) {
                                     navController.navigate(DashboardRoute) {
                                         popUpTo(OnboardingRoute) { inclusive = true }
                                     }
-                                    if (!state.isPhoneVpnGranted && !state.isLegacyPhoneWifiSupported) {
-                                        requestPhoneVpnConsent()
-                                    }
                                 }
                             )
                         }
@@ -289,8 +256,8 @@ fun MainShell(viewModel: MainViewModel) {
                                     viewModel.updatePrayerSchedule(schedule.copy(enabled = enabled))
                                 },
                                 onOpenManualControl = { navigateTopTab(ManualControlRoute) },
-                                onRequestVpnConsent = requestPhoneVpnConsent,
-                                onTogglePhoneWifi = onTogglePhoneWifi
+                                onOpenWifiPanel = viewModel::openSystemWifiPanel,
+                                onTogglePhoneWifi = viewModel::togglePhoneWifi
                             )
                         }
 
@@ -329,7 +296,7 @@ fun MainShell(viewModel: MainViewModel) {
                                 state = state,
                                 onBack = { navController.popBackStack() },
                                 onToggleMaster = viewModel::setMasterAutomation,
-                                onRequestVpnConsent = requestPhoneVpnConsent
+                                onOpenWifiPanel = viewModel::openSystemWifiPanel
                             )
                         }
 
@@ -337,8 +304,8 @@ fun MainShell(viewModel: MainViewModel) {
                         composable<ManualControlRoute> {
                             ManualControlScreen(
                                 state = state,
-                                onRequestVpnConsent = requestPhoneVpnConsent,
-                                onTogglePhoneWifi = onTogglePhoneWifi,
+                                onOpenWifiPanel = viewModel::openSystemWifiPanel,
+                                onTogglePhoneWifi = viewModel::togglePhoneWifi,
                                 onPauseAutomation = viewModel::pauseAutomation,
                                 onResumeAutomation = viewModel::resumeAutomation,
                                 onRestorePrevious = viewModel::restorePreviousAutomation

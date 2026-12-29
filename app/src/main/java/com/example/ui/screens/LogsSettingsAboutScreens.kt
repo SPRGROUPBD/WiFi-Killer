@@ -399,9 +399,9 @@ fun AboutScreen(
                             Text("Privacy & On-Device Focus", style = MaterialTheme.typography.titleMedium)
                         }
                         Text(
-                            text = "• Zero external servers, accounts, or telemetry.\n" +
-                                "• On Android 8–9, toggles phone WiFi directly at prayer time.\n" +
-                                "• On Android 10+, uses a local on-device Focus VPN that never routes traffic outside your phone.\n" +
+                            text = "• Zero external servers, accounts, VPNs, or telemetry.\n" +
+                                "• On Android 8–9, toggles phone Wi-Fi directly at prayer time.\n" +
+                                "• On Android 10+, sends prayer-time notifications that open the official Android Wi-Fi panel for 1-tap toggling.\n" +
                                 "• Astronomical prayer calculations powered by Batoulapps Adhan (offline).",
                             style = MaterialTheme.typography.bodyMedium
                         )
