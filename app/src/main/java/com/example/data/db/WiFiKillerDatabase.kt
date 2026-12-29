@@ -43,7 +43,7 @@ class Converters {
         AutomationLogEntity::class,
         AppSettingsEntity::class
     ],
-    version = 2,
+    version = 3,
     exportSchema = false
 )
 @TypeConverters(Converters::class)
@@ -62,12 +62,21 @@ abstract class WiFiKillerDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE routers ADD COLUMN remoteManagementEnabled INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE routers ADD COLUMN remoteHost TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE routers ADD COLUMN remotePort INTEGER NOT NULL DEFAULT 8888")
+                db.execSQL("ALTER TABLE routers ADD COLUMN remoteUseHttps INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
         fun build(context: Context): WiFiKillerDatabase {
             return Room.databaseBuilder(
                 context.applicationContext,
                 WiFiKillerDatabase::class.java,
                 "wifi_killer.db"
-            ).addMigrations(MIGRATION_1_2).build()
+            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3).build()
         }
 
         fun buildInMemory(context: Context): WiFiKillerDatabase {

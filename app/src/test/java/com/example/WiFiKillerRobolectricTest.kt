@@ -388,11 +388,116 @@ class WiFiKillerRobolectricTest {
         server.start()
 
         try {
-            val lanProbe = manager.detectRouterBrand("127.0.0.1", server.address.port, false)
+            val lanProbe = manager.detectRouterBrand("127.0.0.1", server.address.port, true)
             assertTrue(lanProbe.reachable)
             assertEquals(RouterIntegrationType.TENDA_LOCAL, lanProbe.suggestedType)
+            assertEquals(server.address.port, lanProbe.suggestedPort)
+            assertFalse(lanProbe.suggestedUseHttps)
         } finally {
             server.stop(0)
         }
+    }
+
+    @Test
+    fun `tenda adapter follows login redirect on landing page`() = runBlocking {
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/") { exchange ->
+            exchange.responseHeaders.add("Location", "/login.html")
+            exchange.sendResponseHeaders(302, -1)
+            exchange.close()
+        }
+        server.createContext("/login.html") { exchange ->
+            val html = "<!DOCTYPE html><html><title>Tenda Wireless Router</title><body>/login/Auth</body></html>".toByteArray()
+            exchange.sendResponseHeaders(200, html.size.toLong())
+            exchange.responseBody.use { it.write(html) }
+        }
+        server.createContext("/goform/getStatus") { exchange ->
+            val resp = """{"wifiBasicCfg":{"wifiEn":"1","wifiSSID":"MyHome"}}""".toByteArray()
+            exchange.sendResponseHeaders(200, resp.size.toLong())
+            exchange.responseBody.use { it.write(resp) }
+        }
+        server.start()
+
+        try {
+            val adapter = TendaLocalAdapter(discovery)
+            val conn = adapter.testConnection(
+                RouterConfig(
+                    routerName = "Tenda",
+                    routerIp = "127.0.0.1",
+                    port = server.address.port,
+                    useHttps = false,
+                    username = "admin",
+                    password = "",
+                    integrationType = RouterIntegrationType.TENDA_LOCAL
+                )
+            )
+            assertEquals(RouterConnectionStatus.CONNECTED, conn.status)
+            assertEquals("Tenda Wireless Router", conn.model)
+        } finally {
+            server.stop(0)
+        }
+    }
+
+    @Test
+    fun `remote management validates hosts safely and persists settings`() = runBlocking {
+        // Accepts valid public IPv4 and DDNS hostnames
+        assertTrue(discovery.isValidRemoteHost("203.0.113.10"))
+        assertTrue(discovery.isValidRemoteHost("myhome.ddns.net"))
+        assertTrue(discovery.isHostAllowed("203.0.113.10", allowRemote = true))
+        assertFalse(discovery.isHostAllowed("203.0.113.10", allowRemote = false))
+
+        // Rejects schemes, paths, queries, userinfo, loopback, and link-local metadata
+        assertFalse(discovery.isValidRemoteHost("http://203.0.113.10"))
+        assertFalse(discovery.isValidRemoteHost("203.0.113.10/admin"))
+        assertFalse(discovery.isValidRemoteHost("user@203.0.113.10"))
+        assertFalse(discovery.isValidRemoteHost("203.0.113.10:8888"))
+        assertFalse(discovery.isValidRemoteHost("127.0.0.1"))
+        assertFalse(discovery.isValidRemoteHost("localhost"))
+        assertFalse(discovery.isValidRemoteHost("169.254.169.254"))
+
+        val savedDisabled = repository.saveRouter(
+            routerName = "Home Tenda",
+            routerModel = "Tenda AC10",
+            routerIP = "192.168.0.1",
+            port = 80,
+            useHttps = false,
+            username = "admin",
+            rawPassword = "secret",
+            integrationType = RouterIntegrationType.TENDA_LOCAL,
+            connectionStatus = RouterConnectionStatus.CONNECTED,
+            supportsNativeScheduling = false,
+            nativeSchedulingActive = false,
+            remoteManagementEnabled = false,
+            remoteHost = "203.0.113.10",
+            remotePort = 8888,
+            remoteUseHttps = false
+        )
+        val manager = RouterManager(repository, discovery)
+        assertEquals(null, manager.toRemoteConfig(savedDisabled))
+
+        val savedEnabled = repository.saveRouter(
+            existingId = savedDisabled.id,
+            routerName = "Home Tenda",
+            routerModel = "Tenda AC10",
+            routerIP = "192.168.0.1",
+            port = 80,
+            useHttps = false,
+            username = "admin",
+            rawPassword = "",
+            integrationType = RouterIntegrationType.TENDA_LOCAL,
+            connectionStatus = RouterConnectionStatus.CONNECTED,
+            supportsNativeScheduling = false,
+            nativeSchedulingActive = false,
+            remoteManagementEnabled = true,
+            remoteHost = "203.0.113.10",
+            remotePort = 8888,
+            remoteUseHttps = true
+        )
+        val remoteCfg = manager.toRemoteConfig(savedEnabled)
+        assertEquals("203.0.113.10", remoteCfg?.routerIp)
+        assertEquals(8888, remoteCfg?.port)
+        assertEquals(true, remoteCfg?.useHttps)
+        assertEquals(true, remoteCfg?.allowRemoteManagement)
+        assertEquals("secret", remoteCfg?.password)
     }
 }

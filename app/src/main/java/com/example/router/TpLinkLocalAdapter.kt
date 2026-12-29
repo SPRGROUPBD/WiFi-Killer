@@ -22,10 +22,8 @@ class TpLinkLocalAdapter(
 
     override val type: RouterIntegrationType = RouterIntegrationType.TPLINK_LOCAL
 
-    private fun buildClient(): OkHttpClient {
-        return OkHttpClient.Builder()
-            .connectTimeout(5, TimeUnit.SECONDS)
-            .readTimeout(7, TimeUnit.SECONDS)
+    private fun buildClient(host: String): OkHttpClient {
+        return networkDiscovery.newOkHttpBuilder(host, connectTimeoutSec = 5, readTimeoutSec = 7)
             .followRedirects(false)
             .build()
     }
@@ -44,14 +42,14 @@ class TpLinkLocalAdapter(
 
     override suspend fun testConnection(config: RouterConfig): RouterConnectionResult =
         withContext(Dispatchers.IO) {
-            if (!networkDiscovery.isSafeLocalOrPrivateHost(config.routerIp)) {
+            if (!networkDiscovery.isHostAllowed(config.routerIp, config.allowRemoteManagement)) {
                 return@withContext RouterConnectionResult(
                     status = RouterConnectionStatus.UNREACHABLE,
                     model = "",
-                    message = "Router IP must be a valid local LAN address."
+                    message = "Router host must be a valid local LAN address or enabled Remote Management host."
                 )
             }
-            val client = buildClient()
+            val client = buildClient(config.routerIp)
             val base = baseUrl(config)
             val probe = runCatching {
                 val req = Request.Builder().url("$base/").get().build()
@@ -176,7 +174,7 @@ class TpLinkLocalAdapter(
             )
         }
 
-        val client = buildClient()
+        val client = buildClient(config.routerIp)
         val base = baseUrl(config)
         val apFlag = if (enabled) "1" else "0"
         val toggleReq = Request.Builder()
@@ -226,17 +224,17 @@ class TpLinkLocalAdapter(
     override suspend fun checkCompatibility(config: RouterConfig): CompatibilityReport =
         withContext(Dispatchers.IO) {
             val checks = mutableListOf<CompatibilityCheckItem>()
-            val isLocal = networkDiscovery.isSafeLocalOrPrivateHost(config.routerIp)
+            val isAllowed = networkDiscovery.isHostAllowed(config.routerIp, config.allowRemoteManagement)
             checks += CompatibilityCheckItem(
-                label = "Local LAN Address Check",
-                passed = isLocal,
-                detail = if (isLocal) {
-                    "${config.routerIp} is a local LAN address"
+                label = if (config.allowRemoteManagement) "Remote Host Validation" else "Local LAN Address Check",
+                passed = isAllowed,
+                detail = if (isAllowed) {
+                    "${config.routerIp} is allowed"
                 } else {
-                    "${config.routerIp} is a public/WAN IP — use your Wi-Fi gateway IP (e.g., 192.168.0.1 or 192.168.1.1)"
+                    "${config.routerIp} is a public/WAN IP — use your Wi-Fi gateway IP (e.g., 192.168.0.1) or enable Remote Web-based Management"
                 }
             )
-            if (!isLocal) {
+            if (!isAllowed) {
                 return@withContext CompatibilityReport(
                     integrationType = type,
                     isCompatible = false,
@@ -246,13 +244,17 @@ class TpLinkLocalAdapter(
                     supportsGuestWifiControl = false,
                     supportsNativeScheduling = false,
                     summary = "${config.routerIp} is not a local LAN router IP.",
-                    unsupportedExplanation = "Connect to your home Wi-Fi and enter your local TP-Link gateway IP (usually 192.168.0.1 or 192.168.1.1).",
+                    unsupportedExplanation = "Connect to your home Wi-Fi and enter your local TP-Link gateway IP, or enable Remote Web-based Management.",
                     checks = checks
                 )
             }
 
             val port = config.port.takeIf { it > 0 } ?: if (config.useHttps) 443 else 80
-            val reachable = networkDiscovery.probeTcpPort(config.routerIp, port)
+            val reachable = networkDiscovery.probeTcpPort(
+                config.routerIp,
+                port,
+                allowRemote = config.allowRemoteManagement
+            )
             checks += CompatibilityCheckItem(
                 label = "Local Web Interface (Port $port)",
                 passed = reachable,

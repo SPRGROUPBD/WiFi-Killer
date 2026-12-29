@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -21,6 +22,7 @@ import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Radar
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Router
@@ -55,6 +57,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.db.AppLanguage
 import com.example.data.db.RouterIntegrationType
@@ -78,6 +81,16 @@ fun RouterSetupScreen(
     onDetectGateway: () -> Unit,
     onAutoDetectBrand: (routerIp: String, port: Int, useHttps: Boolean) -> Unit,
     onRefreshStatus: () -> Unit,
+    onTestRemote: (
+        remoteHost: String,
+        remotePort: Int,
+        remoteUseHttps: Boolean,
+        username: String,
+        password: String,
+        integrationType: RouterIntegrationType,
+        customOffEndpoint: String,
+        customOnEndpoint: String
+    ) -> Unit,
     onTestAndSave: (
         routerName: String,
         routerIp: String,
@@ -87,7 +100,11 @@ fun RouterSetupScreen(
         password: String,
         integrationType: RouterIntegrationType,
         customOffEndpoint: String,
-        customOnEndpoint: String
+        customOnEndpoint: String,
+        remoteManagementEnabled: Boolean,
+        remoteHost: String,
+        remotePort: Int,
+        remoteUseHttps: Boolean
     ) -> Unit,
     onOpenCompatibility: () -> Unit
 ) {
@@ -124,6 +141,18 @@ fun RouterSetupScreen(
     var customOn by remember(existing?.customOnEndpoint) {
         mutableStateOf(existing?.customOnEndpoint ?: "/api/wifi/on")
     }
+    var remoteEnabled by remember(existing?.remoteManagementEnabled) {
+        mutableStateOf(existing?.remoteManagementEnabled ?: false)
+    }
+    var remoteHost by remember(existing?.remoteHost) {
+        mutableStateOf(existing?.remoteHost ?: "")
+    }
+    var remotePortText by remember(existing?.remotePort) {
+        mutableStateOf((existing?.remotePort ?: 8888).toString())
+    }
+    var remoteUseHttps by remember(existing?.remoteUseHttps) {
+        mutableStateOf(existing?.remoteUseHttps ?: false)
+    }
     var applyProbeNext by remember { mutableStateOf(false) }
 
     // Auto-fill gateway IP if no router is saved yet and Wi-Fi gateway becomes available
@@ -134,12 +163,13 @@ fun RouterSetupScreen(
         }
     }
 
-    // Apply auto-detected router brand when user clicked Auto-Detect Brand
+    // Apply auto-detected router brand when user clicked Detect Brand
     LaunchedEffect(state.detectedRouterProbe) {
         val probe = state.detectedRouterProbe
         if (applyProbeNext && probe != null && probe.reachable) {
             integrationType = probe.suggestedType
             portText = probe.suggestedPort.toString()
+            useHttps = probe.suggestedUseHttps
             if (username.isBlank() || username == "root" || username == "admin") {
                 username = defaultUsernameFor(probe.suggestedType)
             }
@@ -199,9 +229,11 @@ fun RouterSetupScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = if (isBn) "লোকাল নেটওয়ার্ক ও রাউটার শনাক্তকরণ" else "Local Network & Router Discovery",
-                                style = MaterialTheme.typography.titleMedium
+                                text = if (isBn) "লোকাল নেটওয়ার্ক ও রাউটার শনাক্তকরণ" else "Local Network Discovery",
+                                style = MaterialTheme.typography.titleMedium,
+                                modifier = Modifier.weight(1f)
                             )
+                            Spacer(Modifier.width(8.dp))
                             StatusPill(
                                 label = if (state.networkInfo.onWifi) "WiFi Active" else "No WiFi",
                                 containerColor = if (state.networkInfo.onWifi) {
@@ -234,14 +266,20 @@ fun RouterSetupScreen(
                                     onDetectGateway()
                                     state.networkInfo.gatewayIp?.let { routerIp = it }
                                 },
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
                                 modifier = Modifier
                                     .weight(1f)
-                                    .height(48.dp)
+                                    .heightIn(min = 48.dp)
                                     .testTag("router_detect_gateway_button")
                             ) {
-                                Icon(Icons.Default.Radar, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text(if (isBn) "গেটওয়ে খুঁজুন" else "Detect Gateway")
+                                Icon(Icons.Default.Radar, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text(
+                                    text = if (isBn) "গেটওয়ে খুঁজুন" else "Detect Gateway",
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
                             OutlinedButton(
                                 onClick = {
@@ -256,14 +294,20 @@ fun RouterSetupScreen(
                                     onAutoDetectBrand(candidate, parsedPort, useHttps)
                                 },
                                 enabled = !state.isRouterBusy,
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
                                 modifier = Modifier
                                     .weight(1f)
-                                    .height(48.dp)
+                                    .heightIn(min = 48.dp)
                                     .testTag("router_auto_brand_button")
                             ) {
-                                Icon(Icons.Default.AutoFixHigh, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text(if (isBn) "ব্র্যান্ড খুঁজুন" else "Detect Brand")
+                                Icon(Icons.Default.AutoFixHigh, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text(
+                                    text = if (isBn) "ব্র্যান্ড খুঁজুন" else "Detect Brand",
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
                         }
                         val probe = state.detectedRouterProbe
@@ -299,7 +343,8 @@ fun RouterSetupScreen(
                                     selected = integrationType == type,
                                     onClick = {
                                         integrationType = type
-                                        portText = defaultPortFor(type, useHttps).toString()
+                                        useHttps = false
+                                        portText = defaultPortFor(type, false).toString()
                                         if (username.isBlank() || username == "root" || username == "admin") {
                                             username = defaultUsernameFor(type)
                                         }
@@ -387,15 +432,35 @@ fun RouterSetupScreen(
                                         )
                                     }
                                     val gw = state.networkInfo.gatewayIp
-                                    if (!gw.isNullOrBlank()) {
+                                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        if (!gw.isNullOrBlank()) {
+                                            TextButton(
+                                                onClick = {
+                                                    routerIp = gw
+                                                    portText = defaultPortFor(integrationType, useHttps).toString()
+                                                },
+                                                modifier = Modifier.heightIn(min = 48.dp)
+                                            ) {
+                                                Text("Use $gw")
+                                            }
+                                        }
                                         TextButton(
                                             onClick = {
-                                                routerIp = gw
-                                                portText = defaultPortFor(integrationType, useHttps).toString()
+                                                remoteEnabled = true
+                                                remoteHost = routerIp.trim()
+                                                if (portText != "80" && portText.isNotBlank()) {
+                                                    remotePortText = portText
+                                                }
+                                                remoteUseHttps = useHttps
+                                                routerIp = gw ?: "192.168.0.1"
+                                                useHttps = false
+                                                portText = defaultPortFor(integrationType, false).toString()
                                             },
-                                            modifier = Modifier.height(48.dp)
+                                            modifier = Modifier
+                                                .heightIn(min = 48.dp)
+                                                .testTag("router_move_to_remote_button")
                                         ) {
-                                            Text("Use Detected Gateway ($gw)")
+                                            Text(if (isBn) "রিমোটে সরান" else "Move to Remote")
                                         }
                                     }
                                 }
@@ -423,6 +488,39 @@ fun RouterSetupScreen(
                                 },
                                 modifier = Modifier.testTag("router_https_switch")
                             )
+                        }
+
+                        if (integrationType != RouterIntegrationType.MIKROTIK_API && (useHttps || portText != "80")) {
+                            SectionCard(containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.5f)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = if (isBn) {
+                                            "Tenda/TP-Link সাধারণত HTTP পোর্ট 80 ব্যবহার করে (HTTPS ছাড়া)।"
+                                        } else {
+                                            "Home routers (Tenda/TP-Link) usually use HTTP Port 80 without HTTPS."
+                                        },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Spacer(Modifier.width(8.dp))
+                                    TextButton(
+                                        onClick = {
+                                            useHttps = false
+                                            portText = "80"
+                                        },
+                                        modifier = Modifier
+                                            .heightIn(min = 48.dp)
+                                            .testTag("router_reset_http80_button")
+                                    ) {
+                                        Text(if (isBn) "পোর্ট 80 ব্যবহার করুন" else "Use HTTP :80")
+                                    }
+                                }
+                            }
                         }
 
                         OutlinedTextField(
@@ -489,6 +587,7 @@ fun RouterSetupScreen(
                         Button(
                             onClick = {
                                 val parsedPort = portText.toIntOrNull() ?: defaultPortFor(integrationType, useHttps)
+                                val parsedRemotePort = remotePortText.toIntOrNull() ?: if (remoteUseHttps) 443 else 8888
                                 onTestAndSave(
                                     routerName,
                                     routerIp,
@@ -498,7 +597,11 @@ fun RouterSetupScreen(
                                     password,
                                     integrationType,
                                     customOff,
-                                    customOn
+                                    customOn,
+                                    remoteEnabled,
+                                    remoteHost,
+                                    parsedRemotePort,
+                                    remoteUseHttps
                                 )
                             },
                             enabled = !state.isRouterBusy && routerIp.isNotBlank(),
@@ -523,6 +626,156 @@ fun RouterSetupScreen(
                             Icon(Icons.Default.Search, contentDescription = null)
                             Spacer(Modifier.width(8.dp))
                             Text(strings.compatibilityCheck)
+                        }
+                    }
+                }
+            }
+
+            // Remote Web-based Management (WAN IP / DDNS fallback for mobile data & WiFi ON recovery)
+            item {
+                val liveWanIp = state.radioStatus?.systemInfo?.wanIpAddress?.takeIf { it.isNotBlank() }
+                SectionCard {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Public,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    text = if (isBn) "রিমোট ওয়েব ম্যানেজমেন্ট" else "Remote Web-based Management",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                            Spacer(Modifier.width(8.dp))
+                            Switch(
+                                checked = remoteEnabled,
+                                onCheckedChange = { remoteEnabled = it },
+                                modifier = Modifier.testTag("router_remote_enabled_switch")
+                            )
+                        }
+                        Text(
+                            text = if (isBn) {
+                                "ওয়াইফাই বন্ধ হওয়ার পর মোবাইল ডেটা দিয়ে রাউটারে সংযুক্ত হয়ে পুনরায় ওয়াইফাই চালু করতে এটি ব্যবহার করুন। রাউটার সেটিংসে (Administration → Remote Web-based Management) চালু থাকতে হবে।"
+                            } else {
+                                "Used as an automatic fallback over mobile data when LAN WiFi is turned OFF (for turning WiFi back ON or managing away from home). Enable it on your router under Administration → Remote Web-based Management."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+
+                        if (remoteEnabled) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                OutlinedTextField(
+                                    value = remoteHost,
+                                    onValueChange = { remoteHost = it.trim() },
+                                    label = { Text(if (isBn) "WAN IP / DDNS হোস্ট" else "WAN IP / DDNS Host") },
+                                    placeholder = { Text("203.0.113.10 or ddns") },
+                                    singleLine = true,
+                                    modifier = Modifier
+                                        .weight(2f)
+                                        .testTag("router_remote_host_input")
+                                )
+                                OutlinedTextField(
+                                    value = remotePortText,
+                                    onValueChange = { remotePortText = it.filter(Char::isDigit) },
+                                    label = { Text(if (isBn) "পোর্ট" else "Port") },
+                                    placeholder = { Text("8888") },
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                    singleLine = true,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("router_remote_port_input")
+                                )
+                            }
+
+                            if (liveWanIp != null && remoteHost != liveWanIp) {
+                                TextButton(
+                                    onClick = { remoteHost = liveWanIp },
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .testTag("router_use_live_wan_button")
+                                ) {
+                                    Text(
+                                        if (isBn) "রাউটার থেকে WAN IP ব্যবহার করুন ($liveWanIp)"
+                                        else "Use Live Router WAN IP ($liveWanIp)"
+                                    )
+                                }
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = if (isBn) "রিমোট HTTPS ব্যবহার করুন" else "Use HTTPS for Remote Access",
+                                    style = MaterialTheme.typography.bodyMedium
+                                )
+                                Switch(
+                                    checked = remoteUseHttps,
+                                    onCheckedChange = { remoteUseHttps = it },
+                                    modifier = Modifier.testTag("router_remote_https_switch")
+                                )
+                            }
+
+                            if (!remoteUseHttps) {
+                                SectionCard(containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.45f)) {
+                                    Row(verticalAlignment = Alignment.Top) {
+                                        Icon(
+                                            imageVector = Icons.Default.Warning,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.error,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Spacer(Modifier.width(8.dp))
+                                        Text(
+                                            text = if (isBn) {
+                                                "সতর্কতা: সাধারণ HTTP ইন্টারনেটে পাসওয়ার্ড এনক্রিপ্ট ছাড়াই পাঠায়। সম্ভব হলে HTTPS/VPN ব্যবহার করুন অথবা রাউটারে 'Specified IP' ও শক্তিশালী পাসওয়ার্ড দিন।"
+                                            } else {
+                                                "Security note: Plain HTTP sends credentials unencrypted over the internet. Prefer HTTPS/VPN when your router supports it, use a strong password, and restrict access to a trusted IP if available."
+                                            },
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onErrorContainer
+                                        )
+                                    }
+                                }
+                            }
+
+                            OutlinedButton(
+                                onClick = {
+                                    val parsedRemotePort = remotePortText.toIntOrNull() ?: if (remoteUseHttps) 443 else 8888
+                                    onTestRemote(
+                                        remoteHost,
+                                        parsedRemotePort,
+                                        remoteUseHttps,
+                                        username,
+                                        password,
+                                        integrationType,
+                                        customOff,
+                                        customOn
+                                    )
+                                },
+                                enabled = !state.isRouterBusy && remoteHost.isNotBlank(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .testTag("router_test_remote_button")
+                            ) {
+                                Icon(Icons.Default.Public, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text(if (isBn) "রিমোট সংযোগ পরীক্ষা করুন" else "Test Remote Connection")
+                            }
                         }
                     }
                 }
@@ -663,6 +916,9 @@ fun RouterCompatibilityScreen(
     var probeIp by remember(router?.routerIP) {
         mutableStateOf(router?.routerIP ?: state.networkInfo.gatewayIp ?: "192.168.0.1")
     }
+    var probeUseHttps by remember(router?.useHttps) {
+        mutableStateOf(router?.useHttps ?: false)
+    }
     var probePortText by remember(router?.port) {
         mutableStateOf((router?.port ?: defaultPortFor(probeType, router?.useHttps ?: false)).toString())
     }
@@ -682,6 +938,7 @@ fun RouterCompatibilityScreen(
             if (probe.reachable) {
                 probeType = probe.suggestedType
                 probePortText = probe.suggestedPort.toString()
+                probeUseHttps = probe.suggestedUseHttps
             }
             applyProbeNext = false
         }
@@ -723,6 +980,7 @@ fun RouterCompatibilityScreen(
                                     selected = probeType == type,
                                     onClick = {
                                         probeType = type
+                                        probeUseHttps = false
                                         probePortText = defaultPortFor(type, false).toString()
                                     },
                                     label = { Text(AppStrings.integrationLabel(type, lang)) },
@@ -780,6 +1038,39 @@ fun RouterCompatibilityScreen(
                             }
                         }
 
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = if (probeType == RouterIntegrationType.MIKROTIK_API) "Use API-SSL (TLS 8729)" else "Use HTTPS",
+                                style = MaterialTheme.typography.bodyMedium
+                            )
+                            Switch(
+                                checked = probeUseHttps,
+                                onCheckedChange = {
+                                    probeUseHttps = it
+                                    probePortText = defaultPortFor(probeType, it).toString()
+                                },
+                                modifier = Modifier.testTag("compat_https_switch")
+                            )
+                        }
+
+                        if (probeType != RouterIntegrationType.MIKROTIK_API && (probeUseHttps || probePortText != "80")) {
+                            TextButton(
+                                onClick = {
+                                    probeUseHttps = false
+                                    probePortText = "80"
+                                },
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .testTag("compat_reset_http80_button")
+                            ) {
+                                Text(if (isBn) "HTTP পোর্ট 80 ব্যবহার করুন" else "Use Standard HTTP (Port 80)")
+                            }
+                        }
+
                         OutlinedTextField(
                             value = probePassword,
                             onValueChange = { probePassword = it },
@@ -809,12 +1100,12 @@ fun RouterCompatibilityScreen(
                                 probeIp = targetIp
                                 applyProbeNext = true
                                 val parsedPort = probePortText.toIntOrNull() ?: 80
-                                onAutoDetectBrand(targetIp, parsedPort, false)
+                                onAutoDetectBrand(targetIp, parsedPort, probeUseHttps)
                             },
                             enabled = !state.isRouterBusy,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(48.dp)
+                                .heightIn(min = 48.dp)
                                 .testTag("compat_auto_detect_button")
                         ) {
                             Icon(Icons.Default.AutoFixHigh, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -837,7 +1128,7 @@ fun RouterCompatibilityScreen(
 
                         Button(
                             onClick = {
-                                val parsedPort = probePortText.toIntOrNull() ?: defaultPortFor(probeType, false)
+                                val parsedPort = probePortText.toIntOrNull() ?: defaultPortFor(probeType, probeUseHttps)
                                 val effectiveUser = if (router != null && router.integrationType == probeType) {
                                     router.username
                                 } else {
@@ -846,7 +1137,7 @@ fun RouterCompatibilityScreen(
                                 onRunCheck(
                                     probeIp,
                                     parsedPort,
-                                    router?.useHttps ?: false,
+                                    probeUseHttps,
                                     effectiveUser,
                                     probePassword,
                                     probeType,

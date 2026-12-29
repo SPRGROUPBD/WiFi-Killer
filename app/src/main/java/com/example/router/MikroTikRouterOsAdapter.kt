@@ -30,11 +30,11 @@ class MikroTikRouterOsAdapter(
 
     override suspend fun testConnection(config: RouterConfig): RouterConnectionResult =
         withContext(Dispatchers.IO) {
-            if (!networkDiscovery.isSafeLocalOrPrivateHost(config.routerIp)) {
+            if (!networkDiscovery.isHostAllowed(config.routerIp, config.allowRemoteManagement)) {
                 return@withContext RouterConnectionResult(
                     status = RouterConnectionStatus.UNREACHABLE,
                     model = "",
-                    message = "Router IP must be a valid local LAN address."
+                    message = "Router host must be a valid local LAN address or enabled Remote Management host."
                 )
             }
             runCatching {
@@ -69,12 +69,12 @@ class MikroTikRouterOsAdapter(
 
     override suspend fun getStatus(config: RouterConfig): RouterRadioStatus =
         withContext(Dispatchers.IO) {
-            if (!networkDiscovery.isSafeLocalOrPrivateHost(config.routerIp)) {
+            if (!networkDiscovery.isHostAllowed(config.routerIp, config.allowRemoteManagement)) {
                 return@withContext RouterRadioStatus(
                     reachable = false,
                     authenticated = false,
                     routerModel = config.routerName,
-                    errorMessage = "Invalid local router address."
+                    errorMessage = "Invalid router address."
                 )
             }
             runCatching {
@@ -100,11 +100,11 @@ class MikroTikRouterOsAdapter(
         enabled: Boolean,
         bands: Set<WifiBand>
     ): RouterOperationResult = withContext(Dispatchers.IO) {
-        if (!networkDiscovery.isSafeLocalOrPrivateHost(config.routerIp)) {
+        if (!networkDiscovery.isHostAllowed(config.routerIp, config.allowRemoteManagement)) {
             return@withContext RouterOperationResult(
                 success = false,
-                routerStatusSummary = "Invalid local IP",
-                errorMessage = "Router IP must be a local LAN address."
+                routerStatusSummary = "Invalid host",
+                errorMessage = "Router host must be a local LAN address or enabled Remote Management host."
             )
         }
         runCatching {
@@ -158,7 +158,11 @@ class MikroTikRouterOsAdapter(
         withContext(Dispatchers.IO) {
             val port = config.port.takeIf { it > 0 } ?: if (config.useHttps) 8729 else 8728
             val checks = mutableListOf<CompatibilityCheckItem>()
-            val portOpen = networkDiscovery.probeTcpPort(config.routerIp, port)
+            val portOpen = networkDiscovery.probeTcpPort(
+                config.routerIp,
+                port,
+                allowRemote = config.allowRemoteManagement
+            )
             checks += CompatibilityCheckItem(
                 label = "RouterOS API Port ($port)",
                 passed = portOpen,

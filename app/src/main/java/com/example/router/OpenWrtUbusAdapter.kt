@@ -28,10 +28,8 @@ class OpenWrtUbusAdapter(
 
     private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
 
-    private fun buildClient(): OkHttpClient {
-        return OkHttpClient.Builder()
-            .connectTimeout(5, TimeUnit.SECONDS)
-            .readTimeout(8, TimeUnit.SECONDS)
+    private fun buildClient(host: String): OkHttpClient {
+        return networkDiscovery.newOkHttpBuilder(host, connectTimeoutSec = 5, readTimeoutSec = 8)
             .writeTimeout(8, TimeUnit.SECONDS)
             .build()
     }
@@ -45,14 +43,14 @@ class OpenWrtUbusAdapter(
 
     override suspend fun testConnection(config: RouterConfig): RouterConnectionResult =
         withContext(Dispatchers.IO) {
-            if (!networkDiscovery.isSafeLocalOrPrivateHost(config.routerIp)) {
+            if (!networkDiscovery.isHostAllowed(config.routerIp, config.allowRemoteManagement)) {
                 return@withContext RouterConnectionResult(
                     status = RouterConnectionStatus.UNREACHABLE,
                     model = "",
-                    message = "Router IP must be a valid local network address (e.g. 192.168.1.1)."
+                    message = "Router host must be a valid local LAN address or enabled Remote Management host."
                 )
             }
-            val client = buildClient()
+            val client = buildClient(config.routerIp)
             val url = endpointUrl(config)
             val loginResult = login(client, url, config.username, config.password)
             if (loginResult.isFailure) {
@@ -90,15 +88,15 @@ class OpenWrtUbusAdapter(
 
     override suspend fun getStatus(config: RouterConfig): RouterRadioStatus =
         withContext(Dispatchers.IO) {
-            if (!networkDiscovery.isSafeLocalOrPrivateHost(config.routerIp)) {
+            if (!networkDiscovery.isHostAllowed(config.routerIp, config.allowRemoteManagement)) {
                 return@withContext RouterRadioStatus(
                     reachable = false,
                     authenticated = false,
                     routerModel = config.routerName,
-                    errorMessage = "Invalid local router address."
+                    errorMessage = "Invalid router address."
                 )
             }
-            val client = buildClient()
+            val client = buildClient(config.routerIp)
             val url = endpointUrl(config)
             val loginResult = login(client, url, config.username, config.password)
             if (loginResult.isFailure) {
@@ -122,14 +120,14 @@ class OpenWrtUbusAdapter(
         enabled: Boolean,
         bands: Set<WifiBand>
     ): RouterOperationResult = withContext(Dispatchers.IO) {
-        if (!networkDiscovery.isSafeLocalOrPrivateHost(config.routerIp)) {
+        if (!networkDiscovery.isHostAllowed(config.routerIp, config.allowRemoteManagement)) {
             return@withContext RouterOperationResult(
                 success = false,
-                routerStatusSummary = "Invalid local IP",
-                errorMessage = "Router IP must be a local LAN address."
+                routerStatusSummary = "Invalid host",
+                errorMessage = "Router host must be a local LAN address or enabled Remote Management host."
             )
         }
-        val client = buildClient()
+        val client = buildClient(config.routerIp)
         val url = endpointUrl(config)
         val loginResult = login(client, url, config.username, config.password)
         if (loginResult.isFailure) {
@@ -227,17 +225,17 @@ class OpenWrtUbusAdapter(
     override suspend fun checkCompatibility(config: RouterConfig): CompatibilityReport =
         withContext(Dispatchers.IO) {
             val checks = mutableListOf<CompatibilityCheckItem>()
-            val isLocal = networkDiscovery.isSafeLocalOrPrivateHost(config.routerIp)
+            val isAllowed = networkDiscovery.isHostAllowed(config.routerIp, config.allowRemoteManagement)
             checks += CompatibilityCheckItem(
-                label = "Local LAN Address Check",
-                passed = isLocal,
-                detail = if (isLocal) {
-                    "${config.routerIp} is a valid local LAN address"
+                label = if (config.allowRemoteManagement) "Remote Host Validation" else "Local LAN Address Check",
+                passed = isAllowed,
+                detail = if (isAllowed) {
+                    "${config.routerIp} is allowed for this check"
                 } else {
-                    "${config.routerIp} is a public/WAN IP — use your phone's Wi-Fi gateway (e.g., 192.168.0.1 or 192.168.1.1)"
+                    "${config.routerIp} is a public/WAN IP — use your Wi-Fi gateway (e.g., 192.168.1.1) or enable Remote Web-based Management"
                 }
             )
-            if (!isLocal) {
+            if (!isAllowed) {
                 return@withContext CompatibilityReport(
                     integrationType = type,
                     isCompatible = false,
@@ -247,13 +245,17 @@ class OpenWrtUbusAdapter(
                     supportsGuestWifiControl = false,
                     supportsNativeScheduling = false,
                     summary = "${config.routerIp} is not a local LAN router IP.",
-                    unsupportedExplanation = "Do not use your ISP/public IP. Connect to your home Wi-Fi and use your local router IP (192.168.0.1 or 192.168.1.1).",
+                    unsupportedExplanation = "Connect to your home Wi-Fi and use your local router IP (192.168.1.1), or enable Remote Web-based Management in Router Setup.",
                     checks = checks
                 )
             }
 
             val port = config.port.takeIf { it > 0 } ?: if (config.useHttps) 443 else 80
-            val httpOpen = networkDiscovery.probeTcpPort(config.routerIp, port)
+            val httpOpen = networkDiscovery.probeTcpPort(
+                config.routerIp,
+                port,
+                allowRemote = config.allowRemoteManagement
+            )
             checks += CompatibilityCheckItem(
                 label = "Local LAN Port Reachable",
                 passed = httpOpen,
@@ -329,7 +331,7 @@ class OpenWrtUbusAdapter(
         config: RouterConfig,
         windows: List<PrayerWifiWindowSpec>
     ): NativeScheduleResult = withContext(Dispatchers.IO) {
-        val client = buildClient()
+        val client = buildClient(config.routerIp)
         val url = endpointUrl(config)
         val loginResult = login(client, url, config.username, config.password)
         if (loginResult.isFailure) {

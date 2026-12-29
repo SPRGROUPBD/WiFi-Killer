@@ -281,6 +281,7 @@ fun MainShell(viewModel: MainViewModel) {
                                 onDetectGateway = viewModel::refreshNetworkInfo,
                                 onAutoDetectBrand = viewModel::probeRouterBrand,
                                 onRefreshStatus = viewModel::refreshRouterStatus,
+                                onTestRemote = viewModel::testRemoteConnection,
                                 onTestAndSave = viewModel::testAndSaveRouter,
                                 onOpenCompatibility = { navController.navigate(RouterCompatibilityRoute) }
                             )

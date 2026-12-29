@@ -25,10 +25,8 @@ class CustomCompatibleApiAdapter(
 
     private val jsonType = "application/json; charset=utf-8".toMediaType()
 
-    private fun client(): OkHttpClient = OkHttpClient.Builder()
-        .connectTimeout(5, TimeUnit.SECONDS)
-        .readTimeout(7, TimeUnit.SECONDS)
-        .build()
+    private fun client(host: String): OkHttpClient =
+        networkDiscovery.newOkHttpBuilder(host, connectTimeoutSec = 5, readTimeoutSec = 7).build()
 
     private fun baseUrl(config: RouterConfig): String {
         val scheme = if (config.useHttps) "https" else "http"
@@ -48,11 +46,11 @@ class CustomCompatibleApiAdapter(
 
     override suspend fun testConnection(config: RouterConfig): RouterConnectionResult =
         withContext(Dispatchers.IO) {
-            if (!networkDiscovery.isSafeLocalOrPrivateHost(config.routerIp)) {
+            if (!networkDiscovery.isHostAllowed(config.routerIp, config.allowRemoteManagement)) {
                 return@withContext RouterConnectionResult(
                     status = RouterConnectionStatus.UNREACHABLE,
                     model = "",
-                    message = "Host must be a valid local LAN address."
+                    message = "Host must be a valid local LAN address or enabled Remote Management host."
                 )
             }
             val offEp = config.customOffEndpoint.trim()
@@ -66,7 +64,11 @@ class CustomCompatibleApiAdapter(
             }
 
             val port = config.port.takeIf { it > 0 } ?: if (config.useHttps) 443 else 80
-            val reachable = networkDiscovery.probeTcpPort(config.routerIp, port)
+            val reachable = networkDiscovery.probeTcpPort(
+                config.routerIp,
+                port,
+                allowRemote = config.allowRemoteManagement
+            )
             if (!reachable) {
                 return@withContext RouterConnectionResult(
                     status = RouterConnectionStatus.UNREACHABLE,
@@ -78,7 +80,7 @@ class CustomCompatibleApiAdapter(
             val statusProbe = runCatching {
                 val builder = Request.Builder().url(baseUrl(config) + "/").get()
                 authHeader(config)?.let { builder.header("Authorization", it) }
-                client().newCall(builder.build()).execute().use { it.code }
+                client(config.routerIp).newCall(builder.build()).execute().use { it.code }
             }
 
             val code = statusProbe.getOrNull() ?: 0
@@ -123,11 +125,11 @@ class CustomCompatibleApiAdapter(
         enabled: Boolean,
         bands: Set<WifiBand>
     ): RouterOperationResult = withContext(Dispatchers.IO) {
-        if (!networkDiscovery.isSafeLocalOrPrivateHost(config.routerIp)) {
+        if (!networkDiscovery.isHostAllowed(config.routerIp, config.allowRemoteManagement)) {
             return@withContext RouterOperationResult(
                 success = false,
-                routerStatusSummary = "Invalid local IP",
-                errorMessage = "Host must be a valid local LAN address."
+                routerStatusSummary = "Invalid host",
+                errorMessage = "Host must be a valid local LAN address or enabled Remote Management host."
             )
         }
         val path = (if (enabled) config.customOnEndpoint else config.customOffEndpoint).trim()
@@ -149,7 +151,7 @@ class CustomCompatibleApiAdapter(
         authHeader(config)?.let { reqBuilder.header("Authorization", it) }
 
         return@withContext runCatching {
-            client().newCall(reqBuilder.build()).execute().use { resp ->
+            client(config.routerIp).newCall(reqBuilder.build()).execute().use { resp ->
                 if (resp.isSuccessful) {
                     RouterOperationResult(
                         success = true,
@@ -180,7 +182,11 @@ class CustomCompatibleApiAdapter(
     override suspend fun checkCompatibility(config: RouterConfig): CompatibilityReport =
         withContext(Dispatchers.IO) {
             val port = config.port.takeIf { it > 0 } ?: if (config.useHttps) 443 else 80
-            val open = networkDiscovery.probeTcpPort(config.routerIp, port)
+            val open = networkDiscovery.probeTcpPort(
+                config.routerIp,
+                port,
+                allowRemote = config.allowRemoteManagement
+            )
             val hasPaths = config.customOffEndpoint.startsWith("/") && config.customOnEndpoint.startsWith("/")
             val checks = listOf(
                 CompatibilityCheckItem("Local Host Reachability", open, "${config.routerIp}:$port"),

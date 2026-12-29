@@ -84,6 +84,10 @@ data class RouterEntity(
     val nativeSchedulingActive: Boolean = false,
     val customOffEndpoint: String = "",
     val customOnEndpoint: String = "",
+    val remoteManagementEnabled: Boolean = false,
+    val remoteHost: String = "",
+    val remotePort: Int = 8888,
+    val remoteUseHttps: Boolean = false,
     val lastCheckedAt: Long = 0L
 )
 

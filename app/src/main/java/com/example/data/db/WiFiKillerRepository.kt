@@ -138,7 +138,11 @@ class WiFiKillerRepository(
         supportsNativeScheduling: Boolean,
         nativeSchedulingActive: Boolean,
         customOffEndpoint: String = "",
-        customOnEndpoint: String = ""
+        customOnEndpoint: String = "",
+        remoteManagementEnabled: Boolean = false,
+        remoteHost: String = "",
+        remotePort: Int = 8888,
+        remoteUseHttps: Boolean = false
     ): RouterEntity {
         val encrypted = if (rawPassword.isNotEmpty()) {
             cipher.encrypt(rawPassword)
@@ -160,6 +164,10 @@ class WiFiKillerRepository(
             nativeSchedulingActive = nativeSchedulingActive,
             customOffEndpoint = customOffEndpoint,
             customOnEndpoint = customOnEndpoint,
+            remoteManagementEnabled = remoteManagementEnabled,
+            remoteHost = remoteHost,
+            remotePort = remotePort,
+            remoteUseHttps = remoteUseHttps,
             lastCheckedAt = System.currentTimeMillis()
         )
         val rowId = routerDao.upsertRouter(entity)

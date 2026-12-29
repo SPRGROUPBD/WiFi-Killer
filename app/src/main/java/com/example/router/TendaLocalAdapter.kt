@@ -49,11 +49,9 @@ class TendaLocalAdapter(
         }
     }
 
-    private fun buildClient(): OkHttpClient {
-        return OkHttpClient.Builder()
+    private fun buildClient(host: String): OkHttpClient {
+        return networkDiscovery.newOkHttpBuilder(host, connectTimeoutSec = 5, readTimeoutSec = 8)
             .cookieJar(MemoryCookieJar())
-            .connectTimeout(5, TimeUnit.SECONDS)
-            .readTimeout(8, TimeUnit.SECONDS)
             .followRedirects(false)
             .build()
     }
@@ -65,37 +63,56 @@ class TendaLocalAdapter(
         return "$scheme://${config.routerIp.trim()}$portPart"
     }
 
-    private data class TendaProbe(
-        val client: OkHttpClient,
-        val base: String,
-        val landingTitle: String,
-        val statusEndpoint: String?,
-        val wifiJson: JSONObject?,
-        val model: String
-    )
+    private fun fetchLandingPage(client: OkHttpClient, base: String): Pair<Int, String> {
+        val req = Request.Builder().url("$base/").get().build()
+        val first = client.newCall(req).execute().use { resp ->
+            Triple(resp.code, resp.header("Location"), resp.body?.string().orEmpty())
+        }
+        val location = first.second
+        if (first.first in 300..399 && !location.isNullOrBlank()) {
+            val nextUrl = if (location.startsWith("http", ignoreCase = true)) {
+                location
+            } else {
+                val path = if (location.startsWith("/")) location else "/$location"
+                "$base$path"
+            }
+            return runCatching {
+                client.newCall(Request.Builder().url(nextUrl).get().build()).execute().use { r ->
+                    r.code to r.body?.string().orEmpty()
+                }
+            }.getOrDefault(first.first to first.third)
+        }
+        return first.first to first.third
+    }
 
     override suspend fun testConnection(config: RouterConfig): RouterConnectionResult =
         withContext(Dispatchers.IO) {
-            if (!networkDiscovery.isSafeLocalOrPrivateHost(config.routerIp)) {
+            if (!networkDiscovery.isHostAllowed(config.routerIp, config.allowRemoteManagement)) {
                 return@withContext RouterConnectionResult(
                     status = RouterConnectionStatus.UNREACHABLE,
                     model = "",
-                    message = "${config.routerIp} is not a local LAN IP. Connect to WiFi and use your router gateway (usually 192.168.0.1 or 192.168.1.1)."
+                    message = if (config.allowRemoteManagement) {
+                        "${config.routerIp} is not a valid remote IP or DDNS hostname."
+                    } else {
+                        "${config.routerIp} is not a local LAN IP. Use your router gateway (e.g. 192.168.0.1) or enable Remote Web-based Management."
+                    }
                 )
             }
 
-            val client = buildClient()
+            val client = buildClient(config.routerIp)
             val base = baseUrl(config)
             val landing = runCatching {
-                val req = Request.Builder().url("$base/").get().build()
-                client.newCall(req).execute().use { resp ->
-                    resp.code to (resp.body?.string().orEmpty())
-                }
+                fetchLandingPage(client, base)
             }.getOrElse { ex ->
+                val hint80 = if (!config.allowRemoteManagement && (config.useHttps || config.port != 80)) {
+                    if (networkDiscovery.probeTcpPort(config.routerIp, 80, timeoutMs = 1000)) {
+                        " Your router IS responding on HTTP Port 80 — turn OFF 'Use HTTPS' and set Port to 80."
+                    } else ""
+                } else ""
                 return@withContext RouterConnectionResult(
                     status = RouterConnectionStatus.UNREACHABLE,
                     model = "",
-                    message = "Cannot reach Tenda router at $base: ${ex.message}"
+                    message = "Cannot reach Tenda router at $base: ${ex.message}.$hint80"
                 )
             }
 
@@ -195,20 +212,22 @@ class TendaLocalAdapter(
         enabled: Boolean,
         bands: Set<WifiBand>
     ): RouterOperationResult = withContext(Dispatchers.IO) {
-        if (!networkDiscovery.isSafeLocalOrPrivateHost(config.routerIp)) {
+        if (!networkDiscovery.isHostAllowed(config.routerIp, config.allowRemoteManagement)) {
             return@withContext RouterOperationResult(
                 success = false,
-                routerStatusSummary = "Invalid local IP",
-                errorMessage = "${config.routerIp} is not a local LAN IP."
+                routerStatusSummary = "Invalid host",
+                errorMessage = if (config.allowRemoteManagement) {
+                    "${config.routerIp} is not a valid remote IP or hostname."
+                } else {
+                    "${config.routerIp} is not a local LAN IP."
+                }
             )
         }
 
-        val client = buildClient()
+        val client = buildClient(config.routerIp)
         val base = baseUrl(config)
         val landingHtml = runCatching {
-            client.newCall(Request.Builder().url("$base/").get().build()).execute().use {
-                it.body?.string().orEmpty().lowercase()
-            }
+            fetchLandingPage(client, base).second.lowercase()
         }.getOrDefault("")
 
         val auth = authenticateIfNeeded(client, base, config.username, config.password, landingHtml)
@@ -264,17 +283,22 @@ class TendaLocalAdapter(
     override suspend fun checkCompatibility(config: RouterConfig): CompatibilityReport =
         withContext(Dispatchers.IO) {
             val checks = mutableListOf<CompatibilityCheckItem>()
-            val isLocal = networkDiscovery.isSafeLocalOrPrivateHost(config.routerIp)
+            val isAllowed = networkDiscovery.isHostAllowed(config.routerIp, config.allowRemoteManagement)
+            val modeLabel = if (config.allowRemoteManagement) "Remote Host Validation" else "Local LAN Address Check"
             checks += CompatibilityCheckItem(
-                label = "Local LAN Address Check",
-                passed = isLocal,
-                detail = if (isLocal) {
-                    "${config.routerIp} is a local LAN address"
+                label = modeLabel,
+                passed = isAllowed,
+                detail = if (isAllowed) {
+                    if (config.allowRemoteManagement) {
+                        "${config.routerIp} is a valid Remote Web-based Management host"
+                    } else {
+                        "${config.routerIp} is a local LAN address"
+                    }
                 } else {
-                    "${config.routerIp} is a public/WAN IP — enter your Wi-Fi gateway IP (e.g., 192.168.0.1)"
+                    "${config.routerIp} is a public/WAN IP — use your Wi-Fi gateway IP (e.g., 192.168.0.1) or enable Remote Web-based Management"
                 }
             )
-            if (!isLocal) {
+            if (!isAllowed) {
                 return@withContext CompatibilityReport(
                     integrationType = type,
                     isCompatible = false,
@@ -284,19 +308,25 @@ class TendaLocalAdapter(
                     supportsGuestWifiControl = false,
                     supportsNativeScheduling = false,
                     summary = "${config.routerIp} is not a local LAN router IP.",
-                    unsupportedExplanation = "Connect to your home Wi-Fi and use your local gateway IP (usually 192.168.0.1 for Tenda) instead of an external/ISP IP.",
+                    unsupportedExplanation = "Connect to your home Wi-Fi and use your local gateway IP (usually 192.168.0.1 for Tenda), or enable Remote Web-based Management in Router Setup.",
                     checks = checks
                 )
             }
 
             val port = config.port.takeIf { it > 0 } ?: if (config.useHttps) 443 else 80
-            val reachable = networkDiscovery.probeTcpPort(config.routerIp, port)
+            val reachable = networkDiscovery.probeTcpPort(
+                config.routerIp,
+                port,
+                allowRemote = config.allowRemoteManagement
+            )
             checks += CompatibilityCheckItem(
                 label = "Local Web Interface (Port $port)",
                 passed = reachable,
                 detail = if (reachable) "Port $port responded on ${config.routerIp}" else "Port $port did not respond"
             )
             if (!reachable) {
+                val port80Open = (config.useHttps || port != 80) &&
+                    networkDiscovery.probeTcpPort(config.routerIp, 80, timeoutMs = 1000)
                 return@withContext CompatibilityReport(
                     integrationType = type,
                     isCompatible = false,
@@ -306,7 +336,11 @@ class TendaLocalAdapter(
                     supportsGuestWifiControl = false,
                     supportsNativeScheduling = false,
                     summary = "Tenda router unreachable at ${config.routerIp}:$port",
-                    unsupportedExplanation = "Verify your phone is on the Tenda Wi-Fi and check the web admin port (usually 80).",
+                    unsupportedExplanation = if (port80Open) {
+                        "Port $port did not respond, but HTTP port 80 IS open on ${config.routerIp}. Set Port to 80 and turn OFF Use HTTPS."
+                    } else {
+                        "Verify your phone is on the Tenda Wi-Fi and check the web admin port (usually 80)."
+                    },
                     checks = checks
                 )
             }
@@ -433,6 +467,8 @@ class TendaLocalAdapter(
         val readCandidates = listOf(
             "/goform/getStatus?modules=wifiBasicCfg",
             "/goform/getWifi",
+            "/goform/WifiBasicGet",
+            "/goform/WifiRadioGet",
             "/goform/getWrlStatus",
             "/goform/getWrlInfo",
             "/goform/GetWrlBasicInfo",
@@ -469,6 +505,7 @@ class TendaLocalAdapter(
             "/goform/getStatus",
             "/goform/getSysStatus",
             "/goform/sysStatus",
+            "/goform/getHomePageInfo",
             "/goform/getDeviceInfo"
         )
         for (path in paths) {
@@ -660,8 +697,10 @@ class TendaLocalAdapter(
     ): Boolean {
         val writeEndpoint = when (readEndpoint) {
             "/goform/getWifi", "/goform/getStatus" -> "/goform/setWifiBasic"
+            "/goform/WifiBasicGet" -> "/goform/WifiBasicSet"
+            "/goform/WifiRadioGet" -> "/goform/WifiRadioSet"
             "/goform/GetWrlBasicInfo" -> "/goform/SetWrlBasicInfo"
-            else -> "/goform/WifiBasicSet"
+            else -> "/goform/setWifiBasic"
         }
 
         val form = FormBody.Builder()
@@ -686,10 +725,17 @@ class TendaLocalAdapter(
             form.add("wifiEn", flag)
         }
 
-        val endpoints = listOf(writeEndpoint, "/goform/setWifiBasic", "/goform/WifiBasicSet", "/goform/SetWrlBasicInfo").distinct()
+        val endpoints = listOf(
+            writeEndpoint,
+            "/goform/setWifiBasic",
+            "/goform/WifiBasicSet",
+            "/goform/WifiRadioSet",
+            "/goform/SetWrlBasicInfo"
+        ).distinct()
         for (ep in endpoints) {
             val req = Request.Builder()
                 .url("$base$ep")
+                .header("Origin", base)
                 .header("Referer", "$base/index.html")
                 .post(form.build())
                 .build()

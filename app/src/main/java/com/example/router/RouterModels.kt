@@ -15,7 +15,8 @@ data class RouterConfig(
     val password: String,
     val integrationType: RouterIntegrationType,
     val customOffEndpoint: String = "",
-    val customOnEndpoint: String = ""
+    val customOnEndpoint: String = "",
+    val allowRemoteManagement: Boolean = false
 )
 
 data class RouterBandState(
@@ -125,6 +126,7 @@ data class RouterBrandProbeResult(
     val detectedBrand: String,
     val suggestedType: RouterIntegrationType,
     val suggestedPort: Int,
+    val suggestedUseHttps: Boolean = false,
     val detail: String
 )
 

@@ -235,7 +235,11 @@ class MainViewModel(
         password: String,
         integrationType: RouterIntegrationType,
         customOffEndpoint: String,
-        customOnEndpoint: String
+        customOnEndpoint: String,
+        remoteManagementEnabled: Boolean = false,
+        remoteHost: String = "",
+        remotePort: Int = 8888,
+        remoteUseHttps: Boolean = false
     ) {
         viewModelScope.launch {
             routerBusyFlow.value = true
@@ -247,7 +251,9 @@ class MainViewModel(
                 } else {
                     existing?.let { repository.decryptRouterPassword(it) }.orEmpty()
                 }
-                val config = RouterConfig(
+                val cleanRemoteHost = remoteHost.trim()
+                val cleanRemotePort = remotePort.takeIf { it in 1..65535 } ?: if (remoteUseHttps) 443 else 8888
+                val lanConfig = RouterConfig(
                     id = existing?.id ?: 0,
                     routerName = routerName.ifBlank { "Home Router" },
                     routerIp = routerIp.trim(),
@@ -257,9 +263,29 @@ class MainViewModel(
                     password = effectivePassword,
                     integrationType = integrationType,
                     customOffEndpoint = customOffEndpoint.trim(),
-                    customOnEndpoint = customOnEndpoint.trim()
+                    customOnEndpoint = customOnEndpoint.trim(),
+                    allowRemoteManagement = false
                 )
-                val result = routerManager.testConnection(config)
+                var result = routerManager.testConnection(lanConfig)
+                var viaRemote = false
+                if (result.status != RouterConnectionStatus.CONNECTED &&
+                    remoteManagementEnabled &&
+                    cleanRemoteHost.isNotEmpty()
+                ) {
+                    val remoteConfig = lanConfig.copy(
+                        routerIp = cleanRemoteHost,
+                        port = cleanRemotePort,
+                        useHttps = remoteUseHttps,
+                        allowRemoteManagement = true
+                    )
+                    val remoteResult = routerManager.testConnection(remoteConfig)
+                    if (remoteResult.status == RouterConnectionStatus.CONNECTED ||
+                        result.status == RouterConnectionStatus.UNREACHABLE
+                    ) {
+                        result = remoteResult
+                        viaRemote = true
+                    }
+                }
                 radioStatusFlow.value = result.radioStatus
 
                 val saved = repository.saveRouter(
@@ -276,16 +302,71 @@ class MainViewModel(
                     supportsNativeScheduling = result.supportsNativeScheduling,
                     nativeSchedulingActive = existing?.nativeSchedulingActive ?: false,
                     customOffEndpoint = customOffEndpoint.trim(),
-                    customOnEndpoint = customOnEndpoint.trim()
+                    customOnEndpoint = customOnEndpoint.trim(),
+                    remoteManagementEnabled = remoteManagementEnabled,
+                    remoteHost = cleanRemoteHost,
+                    remotePort = cleanRemotePort,
+                    remoteUseHttps = remoteUseHttps
                 )
+                val finalMessage = if (viaRemote) {
+                    "Remote Web-based Management: ${result.message}"
+                } else {
+                    result.message
+                }
                 repository.logEvent(
                     prayerName = "SYSTEM",
-                    action = "ROUTER_TEST_AND_SAVE",
-                    routerStatus = "${saved.routerIP} (${result.status.name})",
+                    action = if (viaRemote) "ROUTER_TEST_AND_SAVE_REMOTE" else "ROUTER_TEST_AND_SAVE",
+                    routerStatus = "${if (viaRemote) cleanRemoteHost else saved.routerIP} (${result.status.name})",
                     executionStatus = if (result.status == RouterConnectionStatus.CONNECTED) "SUCCESS" else "INFO",
-                    errorMessage = if (result.status == RouterConnectionStatus.CONNECTED) null else result.message
+                    errorMessage = if (result.status == RouterConnectionStatus.CONNECTED) null else finalMessage
                 )
-                routerFeedbackFlow.value = result.message
+                routerFeedbackFlow.value = finalMessage
+            } finally {
+                routerBusyFlow.value = false
+            }
+        }
+    }
+
+    fun testRemoteConnection(
+        remoteHost: String,
+        remotePort: Int,
+        remoteUseHttps: Boolean,
+        username: String,
+        password: String,
+        integrationType: RouterIntegrationType,
+        customOffEndpoint: String,
+        customOnEndpoint: String
+    ) {
+        viewModelScope.launch {
+            routerBusyFlow.value = true
+            routerFeedbackFlow.value = null
+            try {
+                val existing = repository.getPrimaryRouter()
+                val effectivePassword = if (password.isNotEmpty()) {
+                    password
+                } else {
+                    existing?.let { repository.decryptRouterPassword(it) }.orEmpty()
+                }
+                val cleanHost = remoteHost.trim()
+                val cleanPort = remotePort.takeIf { it in 1..65535 } ?: if (remoteUseHttps) 443 else 8888
+                val remoteConfig = RouterConfig(
+                    id = existing?.id ?: 0,
+                    routerName = existing?.routerName ?: "Remote Router",
+                    routerIp = cleanHost,
+                    port = cleanPort,
+                    useHttps = remoteUseHttps,
+                    username = username.trim(),
+                    password = effectivePassword,
+                    integrationType = integrationType,
+                    customOffEndpoint = customOffEndpoint.trim(),
+                    customOnEndpoint = customOnEndpoint.trim(),
+                    allowRemoteManagement = true
+                )
+                val result = routerManager.testConnection(remoteConfig)
+                if (result.radioStatus != null) {
+                    radioStatusFlow.value = result.radioStatus
+                }
+                routerFeedbackFlow.value = "Remote Web ($cleanHost:$cleanPort): ${result.message}"
             } finally {
                 routerBusyFlow.value = false
             }
