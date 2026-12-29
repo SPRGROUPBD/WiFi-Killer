@@ -133,11 +133,11 @@ class MainViewModel(
         }
 
         val activeWindow = todayWindows.firstOrNull {
-            it.enabled && !it.skipped && tr.now in it.disconnectAtMillis until it.reconnectAtMillis
+            it.enabled && tr.now in it.disconnectAtMillis until it.reconnectAtMillis
         }
 
         val nextWindow = (todayWindows + tomorrowWindows)
-            .filter { it.enabled && !it.skipped && it.disconnectAtMillis > tr.now }
+            .filter { it.enabled && it.disconnectAtMillis > tr.now }
             .minByOrNull { it.disconnectAtMillis }
 
         val countdownMillis = when {
@@ -406,21 +406,6 @@ class MainViewModel(
             schedulerManager.rescheduleAll()
             repository.logEvent("MANUAL", "RESTORE_AUTOMATION", "Restored", "INFO")
             routerFeedbackFlow.value = "Previous automation settings restored."
-        }
-    }
-
-    fun skipPrayerOnce(prayer: PrayerName, dateStr: String) {
-        viewModelScope.launch {
-            val existing = repository.getSchedules().firstOrNull { it.prayerName == prayer } ?: return@launch
-            val nextSkip = if (existing.skippedForDate == dateStr) null else dateStr
-            repository.updatePrayerSchedule(existing.copy(skippedForDate = nextSkip))
-            schedulerManager.rescheduleAll()
-            repository.logEvent(
-                prayerName = prayer.name,
-                action = if (nextSkip != null) "SKIP_ONCE" else "UNSKIP",
-                routerStatus = "Schedule Updated",
-                executionStatus = "INFO"
-            )
         }
     }
 

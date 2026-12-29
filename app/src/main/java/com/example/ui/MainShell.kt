@@ -340,7 +340,6 @@ fun MainShell(viewModel: MainViewModel) {
                                 onManualWifiToggle = viewModel::toggleManualWifi,
                                 onPauseAutomation = viewModel::pauseAutomation,
                                 onResumeAutomation = viewModel::resumeAutomation,
-                                onSkipPrayerOnce = viewModel::skipPrayerOnce,
                                 onRestorePrevious = viewModel::restorePreviousAutomation,
                                 onOpenRouterSetup = { navController.navigate(RouterSetupRoute) }
                             )

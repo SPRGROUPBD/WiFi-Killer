@@ -80,7 +80,7 @@ class PrayerSchedulerManager(
             for (day in days) {
                 val windows = prayerEngine.computeWindowsForDay(day, schedules, settings.timezoneId)
                 for (w in windows) {
-                    if (!w.enabled || w.skipped) continue
+                    if (!w.enabled) continue
 
                     val alertAt = w.disconnectAtMillis - alertMinutes * 60_000L
                     if (alertMinutes > 0 && alertAt > now) {
@@ -137,7 +137,7 @@ class PrayerSchedulerManager(
 
         val zone = runCatching { ZoneId.of(settings.timezoneId) }.getOrElse { ZoneId.of("Asia/Dhaka") }
         val windows = prayerEngine.computeWindowsForDay(todayTimes, schedules, settings.timezoneId)
-            .filter { it.enabled && !it.skipped }
+            .filter { it.enabled }
             .map { w ->
                 val offZoned = Instant.ofEpochMilli(w.disconnectAtMillis).atZone(zone)
                 val onZoned = Instant.ofEpochMilli(w.reconnectAtMillis).atZone(zone)

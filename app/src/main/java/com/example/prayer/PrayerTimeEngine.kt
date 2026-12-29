@@ -37,7 +37,6 @@ data class ComputedPrayerWindow(
     val disconnectAtMillis: Long,
     val reconnectAtMillis: Long,
     val enabled: Boolean,
-    val skipped: Boolean,
     val bands: Set<WifiBand>
 )
 
@@ -129,7 +128,6 @@ class PrayerTimeEngine {
                 disconnectAtMillis = disconnectAt,
                 reconnectAtMillis = reconnectAt,
                 enabled = schedule.enabled,
-                skipped = schedule.skippedForDate == dailyTimes.date,
                 bands = schedule.bandsSet()
             )
         }

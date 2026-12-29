@@ -62,13 +62,13 @@ class PrayerExecutionWorker(
             return Result.success()
         }
 
-        if (schedule != null && (!schedule.enabled || schedule.skippedForDate == dateStr)) {
+        if (schedule != null && !schedule.enabled) {
             repository.logEvent(
                 prayerName = prayer.name,
                 action = action.name,
-                routerStatus = "Skipped",
+                routerStatus = "Disabled",
                 executionStatus = "SKIPPED",
-                errorMessage = "Prayer schedule skipped or disabled",
+                errorMessage = "Prayer schedule is disabled",
                 eventKey = eventKey
             )
             return Result.success()

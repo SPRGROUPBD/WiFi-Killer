@@ -566,14 +566,6 @@ private fun PrayerScheduleCard(
                             contentColor = MaterialTheme.colorScheme.onTertiaryContainer
                         )
                     }
-                    if (window.skipped) {
-                        Spacer(Modifier.width(8.dp))
-                        StatusPill(
-                            label = if (isBn) "স্কিপ" else "Skipped",
-                            containerColor = MaterialTheme.colorScheme.tertiaryContainer,
-                            contentColor = MaterialTheme.colorScheme.onTertiaryContainer
-                        )
-                    }
                 }
                 Spacer(Modifier.height(4.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {

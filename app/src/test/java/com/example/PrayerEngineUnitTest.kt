@@ -6,7 +6,6 @@ import com.example.data.db.PrayerName
 import com.example.data.db.PrayerScheduleEntity
 import com.example.prayer.PrayerTimeEngine
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.LocalDate
@@ -54,7 +53,7 @@ class PrayerEngineUnitTest {
     }
 
     @Test
-    fun `computes disconnect offset, duration, and skipped state accurately`() {
+    fun `computes disconnect offset and duration accurately`() {
         val date = LocalDate.of(2026, 12, 28)
         val daily = engine.calculateForDate(
             date, 23.9013, 89.1204, "Asia/Dhaka", "Kushtia",
@@ -74,8 +73,7 @@ class PrayerEngineUnitTest {
                 prayerName = PrayerName.DHUHR,
                 enabled = true,
                 disconnectOffset = 0,
-                reconnectDuration = 20,
-                skippedForDate = daily.date
+                reconnectDuration = 20
             )
         )
 
@@ -86,8 +84,8 @@ class PrayerEngineUnitTest {
         assertEquals(daily.fajr + 2 * 60_000L, fajr.prayerTimeMillis)
         assertEquals(fajr.prayerTimeMillis - 5 * 60_000L, fajr.disconnectAtMillis)
         assertEquals(fajr.disconnectAtMillis + 25 * 60_000L, fajr.reconnectAtMillis)
-        assertFalse(fajr.skipped)
-        assertTrue(dhuhr.skipped)
+        assertEquals(daily.dhuhr, dhuhr.disconnectAtMillis)
+        assertEquals(daily.dhuhr + 20 * 60_000L, dhuhr.reconnectAtMillis)
     }
 
     @Test

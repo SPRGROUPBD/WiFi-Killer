@@ -43,6 +43,10 @@ class WiFiKillerRepository(
         val schedules = scheduleDao.getAllSchedules()
         if (schedules.isEmpty()) {
             scheduleDao.insertAll(defaultSchedules())
+        } else {
+            schedules.filter { it.skippedForDate != null }.forEach {
+                scheduleDao.updateSchedule(it.copy(skippedForDate = null))
+            }
         }
 
         val today = LocalDate.now(safeZone(activeSettings.timezoneId)).toString()

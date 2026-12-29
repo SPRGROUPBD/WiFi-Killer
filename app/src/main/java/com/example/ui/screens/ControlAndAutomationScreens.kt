@@ -24,7 +24,6 @@ import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.PauseCircle
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Restore
-import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material.icons.filled.WifiOff
@@ -226,7 +225,6 @@ fun ManualControlScreen(
     onManualWifiToggle: (Boolean, Set<WifiBand>) -> Unit,
     onPauseAutomation: (Long?) -> Unit,
     onResumeAutomation: () -> Unit,
-    onSkipPrayerOnce: (PrayerName, String) -> Unit,
     onRestorePrevious: () -> Unit,
     onOpenRouterSetup: () -> Unit
 ) {
@@ -237,7 +235,6 @@ fun ManualControlScreen(
         mutableStateOf(setOf(WifiBand.BAND_2_4_GHZ, WifiBand.BAND_5_GHZ))
     }
     val isPaused = state.settings.automationPausedUntil > System.currentTimeMillis()
-    val nextWindow = state.nextWindow
 
     LazyColumn(
         modifier = Modifier
@@ -339,7 +336,7 @@ fun ManualControlScreen(
             }
         }
 
-        // Pause / Resume / Skip / Restore Automation
+        // Pause / Resume / Restore Automation
         item {
             SectionCard {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -400,20 +397,6 @@ fun ManualControlScreen(
                             Icon(Icons.Default.Restore, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
                             Text("Restore")
-                        }
-                    }
-
-                    if (nextWindow != null) {
-                        OutlinedButton(
-                            onClick = { onSkipPrayerOnce(nextWindow.prayerName, nextWindow.date) },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(48.dp)
-                                .testTag("manual_skip_next_button")
-                        ) {
-                            Icon(Icons.Default.SkipNext, contentDescription = null)
-                            Spacer(Modifier.width(6.dp))
-                            Text("${strings.skipNextPrayer}: ${AppStrings.prayerName(nextWindow.prayerName, lang)}")
                         }
                     }
                 }

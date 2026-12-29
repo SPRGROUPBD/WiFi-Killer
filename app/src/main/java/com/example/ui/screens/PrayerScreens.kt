@@ -885,13 +885,12 @@ fun SchedulePreviewScreen(
                                 )
                                 val statusText = when {
                                     !w.enabled -> "Disabled"
-                                    w.skipped -> "Skipped"
                                     else -> "OFF ${PrayerTimeEngine.formatTime(w.disconnectAtMillis, state.settings.timezoneId)} → ON ${PrayerTimeEngine.formatTime(w.reconnectAtMillis, state.settings.timezoneId)}"
                                 }
                                 Text(
                                     text = statusText,
                                     style = MaterialTheme.typography.bodyMedium.copy(fontFamily = JetBrainsMono),
-                                    color = if (w.enabled && !w.skipped) {
+                                    color = if (w.enabled) {
                                         MaterialTheme.colorScheme.primary
                                     } else {
                                         MaterialTheme.colorScheme.onSurfaceVariant
