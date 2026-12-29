@@ -16,14 +16,15 @@ import com.example.data.db.AppLanguage
 import com.example.data.db.PrayerName
 import com.example.i18n.AppStrings
 import com.example.notifications.NotificationHelper
+import com.example.quran.QuranPlaybackService
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /**
- * Foreground mediaPlayback service that plays the bundled res/raw/all_ajan.mp3
- * reliably at all 5 daily Salah times (Fajr, Dhuhr, Asr, Maghrib, Isha) with a
- * notification Stop action.
+ * Foreground mediaPlayback service that plays bundled res/raw/fajr.mp3 exclusively
+ * for Fajr and res/raw/dhuhr_asr_maghrib_isha.mp3 for Dhuhr, Asr, Maghrib, and Isha,
+ * with a notification Stop action.
  */
 class AdhanPlaybackService : Service() {
 
@@ -53,11 +54,8 @@ class AdhanPlaybackService : Service() {
     }
 
     private fun startAdhanPlayback(prayerLabel: String, lang: AppLanguage) {
-        val displayPrayer = runCatching {
-            AppStrings.prayerName(PrayerName.valueOf(prayerLabel), lang)
-        }.getOrElse {
-            if (lang == AppLanguage.BENGALI && prayerLabel == "TEST") "টেস্ট" else prayerLabel
-        }
+        QuranPlaybackService.stop(this)
+        val displayPrayer = displayPrayerLabel(prayerLabel, lang)
 
         val title = if (lang == AppLanguage.BENGALI) {
             "আযান চলছে — $displayPrayer"
@@ -126,7 +124,8 @@ class AdhanPlaybackService : Service() {
                         .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
                         .build()
                 )
-                resources.openRawResourceFd(R.raw.all_ajan).use { afd ->
+                val audioRes = rawResForPrayer(prayerLabel)
+                resources.openRawResourceFd(audioRes).use { afd ->
                     setDataSource(afd.fileDescriptor, afd.startOffset, afd.length)
                 }
                 setOnCompletionListener {
@@ -209,6 +208,37 @@ class AdhanPlaybackService : Service() {
 
         private val _activePrayer = MutableStateFlow<String?>(null)
         val activePrayer: StateFlow<String?> = _activePrayer.asStateFlow()
+
+        const val TEST_FAJR = "TEST_FAJR"
+        const val TEST_REGULAR = "TEST_REGULAR"
+
+        fun rawResForPrayer(prayerName: String): Int =
+            if (prayerName.equals(PrayerName.FAJR.name, ignoreCase = true) ||
+                prayerName.equals(TEST_FAJR, ignoreCase = true)
+            ) {
+                R.raw.fajr
+            } else {
+                R.raw.dhuhr_asr_maghrib_isha
+            }
+
+        fun audioLabelForPrayer(prayerName: String): String =
+            if (rawResForPrayer(prayerName) == R.raw.fajr) {
+                "fajr.mp3"
+            } else {
+                "dhuhr_asr_maghrib_isha.mp3"
+            }
+
+        fun displayPrayerLabel(prayerLabel: String, lang: AppLanguage): String =
+            runCatching {
+                AppStrings.prayerName(PrayerName.valueOf(prayerLabel), lang)
+            }.getOrElse {
+                when (prayerLabel) {
+                    TEST_FAJR -> if (lang == AppLanguage.BENGALI) "ফজর টেস্ট" else "Fajr Test"
+                    TEST_REGULAR -> if (lang == AppLanguage.BENGALI) "যোহর–ইশা টেস্ট" else "Dhuhr–Isha Test"
+                    "TEST" -> if (lang == AppLanguage.BENGALI) "টেস্ট" else "Test"
+                    else -> prayerLabel
+                }
+            }
 
         fun play(context: Context, prayerName: String, language: AppLanguage) {
             val intent = Intent(context, AdhanPlaybackService::class.java).apply {

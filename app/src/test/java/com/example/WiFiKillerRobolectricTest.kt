@@ -2,6 +2,7 @@ package com.example
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import com.example.adhan.AdhanPlaybackService
 import com.example.adhan.AdhanPreferences
 import com.example.data.db.AsrMethodOption
 import com.example.data.db.CalculationMethodOption
@@ -14,6 +15,9 @@ import com.example.data.db.WiFiKillerRepository
 import com.example.data.db.WifiBand
 import com.example.phone.PhoneWifiController
 import com.example.prayer.PrayerTimeEngine
+import com.example.quran.QuranCatalog
+import com.example.quran.QuranStreamResolver
+import com.example.quran.QuranSurahs
 import com.example.scheduler.ScheduledActionType
 import com.example.router.NetworkDiscoveryService
 import com.example.router.OpenWrtUbusAdapter
@@ -23,6 +27,7 @@ import com.example.router.TendaLocalAdapter
 import com.example.router.TpLinkLocalAdapter
 import com.example.security.SecretCipher
 import com.sun.net.httpserver.HttpServer
+import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.json.JSONObject
@@ -67,8 +72,8 @@ class WiFiKillerRobolectricTest {
     }
 
     @Test
-    fun `app name matches WiFi Killer`() {
-        assertEquals("WiFi Killer", context.getString(R.string.app_name))
+    fun `app name matches Dawat-e-Salah`() {
+        assertEquals("Dawat-e-Salah", context.getString(R.string.app_name))
     }
 
     @Test
@@ -529,11 +534,26 @@ class WiFiKillerRobolectricTest {
 
     @Test
     fun `adhan audio resource is bundled, preferences default to enabled, and all five prayers compute cleanly`() = runBlocking {
-        // Verify bundled res/raw/all_ajan.mp3 exists and is non-empty
-        context.resources.openRawResource(R.raw.all_ajan).use { stream ->
+        // Verify bundled res/raw/fajr.mp3 and res/raw/dhuhr_asr_maghrib_isha.mp3 exist and are non-empty
+        context.resources.openRawResource(R.raw.fajr).use { stream ->
             val bytesRead = stream.read(ByteArray(4096))
             assertTrue(bytesRead > 0)
         }
+        context.resources.openRawResource(R.raw.dhuhr_asr_maghrib_isha).use { stream ->
+            val bytesRead = stream.read(ByteArray(4096))
+            assertTrue(bytesRead > 0)
+        }
+
+        // Verify fajr.mp3 plays ONLY for Fajr and dhuhr_asr_maghrib_isha.mp3 plays for Dhuhr, Asr, Maghrib, Isha
+        assertEquals(R.raw.fajr, AdhanPlaybackService.rawResForPrayer(PrayerName.FAJR.name))
+        assertEquals(R.raw.fajr, AdhanPlaybackService.rawResForPrayer(AdhanPlaybackService.TEST_FAJR))
+        assertEquals("fajr.mp3", AdhanPlaybackService.audioLabelForPrayer(PrayerName.FAJR.name))
+
+        for (prayer in listOf(PrayerName.DHUHR, PrayerName.ASR, PrayerName.MAGHRIB, PrayerName.ISHA)) {
+            assertEquals(R.raw.dhuhr_asr_maghrib_isha, AdhanPlaybackService.rawResForPrayer(prayer.name))
+            assertEquals("dhuhr_asr_maghrib_isha.mp3", AdhanPlaybackService.audioLabelForPrayer(prayer.name))
+        }
+        assertEquals(R.raw.dhuhr_asr_maghrib_isha, AdhanPlaybackService.rawResForPrayer(AdhanPlaybackService.TEST_REGULAR))
 
         // Verify AdhanPreferences defaults to true and toggles cleanly
         val prefs = AdhanPreferences(context)
@@ -572,5 +592,91 @@ class WiFiKillerRobolectricTest {
         val fajrWindow = windows.first { it.prayerName == PrayerName.FAJR }
         assertEquals("05:22 AM", PrayerTimeEngine.formatTime(fajrWindow.prayerTimeMillis, "Asia/Dhaka"))
         assertEquals(fajrWindow.prayerTimeMillis, fajrWindow.disconnectAtMillis)
+    }
+
+    @Test
+    fun `onboarding completion persists across concurrent updates and next app open`() = runBlocking {
+        repository.ensureInitialized()
+        assertFalse(repository.getSettings().onboardingCompleted)
+
+        kotlinx.coroutines.coroutineScope {
+            val job1 = async {
+                repository.updateSettings { it.copy(onboardingCompleted = true) }
+            }
+            val job2 = async {
+                repository.updateSettings {
+                    it.copy(
+                        preferredExecutionMode = ExecutionMode.PHONE_WIFI_CONTROL,
+                        masterAutomationEnabled = true,
+                        automationPausedUntil = 0L
+                    )
+                }
+            }
+            job1.await()
+            job2.await()
+        }
+
+        // Simulate 2nd app launch initialization
+        repository.ensureInitialized()
+        assertTrue(repository.getSettings().onboardingCompleted)
+    }
+
+    @Test
+    fun `quran catalog includes all 30 paras and metadata parser builds valid https urls`() {
+        assertEquals(30, QuranCatalog.paras.size)
+        assertEquals((1..30).toList(), QuranCatalog.paras.map { it.number })
+        QuranCatalog.paras.forEach { para ->
+            assertTrue(para.arabicName.isNotBlank())
+            assertTrue(para.englishName.isNotBlank())
+            assertTrue(para.bengaliName.isNotBlank())
+            assertTrue(para.rangeEn.isNotBlank())
+            assertTrue(para.rangeBn.isNotBlank())
+        }
+
+        val filesJson = (1..30).joinToString(",") { num ->
+            val padded = String.format(java.util.Locale.US, "%02d", num)
+            """{"name":"Al-Quran Juz $padded.mp3","format":"VBR MP3"}"""
+        }
+        val sampleMetadata = """{"files":[$filesJson]}"""
+        val parsed = QuranStreamResolver.parseArchiveMetadataJson("misyarirasyidperjuz", sampleMetadata)
+        assertEquals(30, parsed.size)
+        assertEquals(
+            "https://archive.org/download/misyarirasyidperjuz/Al-Quran%20Juz%2001.mp3",
+            parsed[1]
+        )
+        assertEquals(
+            "https://archive.org/download/misyarirasyidperjuz/Al-Quran%20Juz%2030.mp3",
+            parsed[30]
+        )
+    }
+
+    @Test
+    fun `quran surahs include 1 to 114 and default reciter is Yasser Al-Dosari`() {
+        val defaultReciter = QuranCatalog.reciters.first()
+        assertEquals("yasser", defaultReciter.id)
+        assertEquals("Yasser Al-Dosari", defaultReciter.nameEn)
+        assertEquals(listOf("YasserAlDosariPerJuz"), defaultReciter.archiveItemIds)
+
+        assertEquals(114, QuranSurahs.all.size)
+        assertEquals((1..114).toList(), QuranSurahs.all.map { it.number })
+        QuranSurahs.all.forEach { surah ->
+            assertTrue(surah.arabicName.isNotBlank())
+            assertTrue(surah.englishName.isNotBlank())
+            assertTrue(surah.bengaliName.isNotBlank())
+            assertTrue(surah.ayahs > 0)
+        }
+
+        assertEquals(
+            "https://server11.mp3quran.net/yasser/001.mp3",
+            QuranSurahs.surahUrl(defaultReciter, 1)
+        )
+        assertEquals(
+            "https://server11.mp3quran.net/yasser/114.mp3",
+            QuranSurahs.surahUrl(defaultReciter, 114)
+        )
+        assertEquals(
+            "https://download.quranicaudio.com/quran/yasser_ad-dussary/036.mp3",
+            QuranSurahs.fallbackSurahUrl(defaultReciter, 36)
+        )
     }
 }

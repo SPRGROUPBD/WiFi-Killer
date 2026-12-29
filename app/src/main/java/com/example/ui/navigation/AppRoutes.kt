@@ -24,6 +24,12 @@ data object AutomationSettingsRoute
 data object ManualControlRoute
 
 @Serializable
+data object QuranRoute
+
+@Serializable
+data object NamazRakatRoute
+
+@Serializable
 data object SchedulePreviewRoute
 
 @Serializable

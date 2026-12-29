@@ -22,6 +22,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "WiFi Killer"
+rootProject.name = "Dawat-e-Salah"
 
 include(":app")

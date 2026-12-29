@@ -12,16 +12,16 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.FormatListNumbered
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.Mosque
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Tune
-import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.FormatListNumbered
 import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.MenuBook
 import androidx.compose.material.icons.outlined.Mosque
 import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -55,22 +55,23 @@ import com.example.ui.navigation.AboutRoute
 import com.example.ui.navigation.AppSettingsRoute
 import com.example.ui.navigation.AutomationSettingsRoute
 import com.example.ui.navigation.DashboardRoute
-import com.example.ui.navigation.EventHistoryRoute
-import com.example.ui.navigation.ManualControlRoute
+import com.example.ui.navigation.NamazRakatRoute
 import com.example.ui.navigation.OnboardingRoute
 import com.example.ui.navigation.PrayerScheduleSettingsRoute
+import com.example.quran.QuranPlaybackService
 import com.example.ui.navigation.PrayerTimesRoute
+import com.example.ui.navigation.QuranRoute
 import com.example.ui.navigation.SchedulePreviewRoute
 import com.example.ui.navigation.SplashRoute
 import com.example.ui.screens.AboutScreen
 import com.example.ui.screens.AppSettingsScreen
 import com.example.ui.screens.AutomationSettingsScreen
 import com.example.ui.screens.DashboardScreen
-import com.example.ui.screens.EventHistoryScreen
-import com.example.ui.screens.ManualControlScreen
+import com.example.ui.screens.NamazRakatScreen
 import com.example.ui.screens.OnboardingScreen
 import com.example.ui.screens.PrayerScheduleSettingsScreen
 import com.example.ui.screens.PrayerTimesScreen
+import com.example.ui.screens.QuranScreen
 import com.example.ui.screens.SchedulePreviewScreen
 import com.example.ui.screens.SplashScreen
 import com.example.ui.theme.WiFiKillerTheme
@@ -116,13 +117,15 @@ fun MainShell(viewModel: MainViewModel) {
         }
     }
 
+    val quranState by QuranPlaybackService.state.collectAsStateWithLifecycle()
+
     val strings = UiText.of(state.settings.language)
     val tabs = remember(strings) {
         listOf(
             TopTab(DashboardRoute, strings.navDashboard, Icons.Filled.Home, Icons.Outlined.Home, "nav_dashboard"),
             TopTab(PrayerTimesRoute, strings.navPrayers, Icons.Filled.Mosque, Icons.Outlined.Mosque, "nav_prayers"),
-            TopTab(ManualControlRoute, strings.navControl, Icons.Filled.Tune, Icons.Outlined.Tune, "nav_control"),
-            TopTab(EventHistoryRoute, strings.navHistory, Icons.Filled.History, Icons.Outlined.History, "nav_history"),
+            TopTab(QuranRoute, strings.navQuran, Icons.Filled.MenuBook, Icons.Outlined.MenuBook, "nav_quran"),
+            TopTab(NamazRakatRoute, strings.navRakats, Icons.Filled.FormatListNumbered, Icons.Outlined.FormatListNumbered, "nav_rakats"),
             TopTab(AppSettingsRoute, strings.navSettings, Icons.Filled.Settings, Icons.Outlined.Settings, "nav_settings")
         )
     }
@@ -130,8 +133,8 @@ fun MainShell(viewModel: MainViewModel) {
     val showChrome = currentDest != null && (
         currentDest.hasRoute<DashboardRoute>() ||
             currentDest.hasRoute<PrayerTimesRoute>() ||
-            currentDest.hasRoute<ManualControlRoute>() ||
-            currentDest.hasRoute<EventHistoryRoute>() ||
+            currentDest.hasRoute<QuranRoute>() ||
+            currentDest.hasRoute<NamazRakatRoute>() ||
             currentDest.hasRoute<AppSettingsRoute>()
         )
 
@@ -226,8 +229,7 @@ fun MainShell(viewModel: MainViewModel) {
                                 language = state.settings.language,
                                 onSelectLanguage = viewModel::setLanguage,
                                 onFinishToDashboard = {
-                                    viewModel.completeOnboarding()
-                                    viewModel.enablePhoneAutoDisconnectMode()
+                                    viewModel.finishOnboarding()
                                     navController.navigate(DashboardRoute) {
                                         popUpTo(OnboardingRoute) { inclusive = true }
                                     }
@@ -255,9 +257,6 @@ fun MainShell(viewModel: MainViewModel) {
                                 onTogglePrayerEnabled = { schedule, enabled ->
                                     viewModel.updatePrayerSchedule(schedule.copy(enabled = enabled))
                                 },
-                                onOpenManualControl = { navigateTopTab(ManualControlRoute) },
-                                onOpenWifiPanel = viewModel::openSystemWifiPanel,
-                                onTogglePhoneWifi = viewModel::togglePhoneWifi,
                                 onStopAdhan = viewModel::stopAdhan
                             )
                         }
@@ -278,7 +277,8 @@ fun MainShell(viewModel: MainViewModel) {
                                 onEditPrayerTime = viewModel::setPrayerTimeOverride,
                                 onResetPrayerTime = viewModel::resetPrayerTimeToAuto,
                                 onToggleAdhan = viewModel::setAdhanEnabled,
-                                onTestAdhan = viewModel::testAdhan,
+                                onTestFajrAdhan = viewModel::testFajrAdhan,
+                                onTestAdhan = { viewModel.testAdhan() },
                                 onStopAdhan = viewModel::stopAdhan
                             )
                         }
@@ -299,37 +299,63 @@ fun MainShell(viewModel: MainViewModel) {
                             AutomationSettingsScreen(
                                 state = state,
                                 onBack = { navController.popBackStack() },
-                                onToggleMaster = viewModel::setMasterAutomation,
-                                onOpenWifiPanel = viewModel::openSystemWifiPanel
+                                onToggleMaster = viewModel::setMasterAutomation
                             )
                         }
 
-                        // 9. Manual WiFi Control
-                        composable<ManualControlRoute> {
-                            ManualControlScreen(
-                                state = state,
-                                onOpenWifiPanel = viewModel::openSystemWifiPanel,
-                                onTogglePhoneWifi = viewModel::togglePhoneWifi,
-                                onPauseAutomation = viewModel::pauseAutomation,
-                                onResumeAutomation = viewModel::resumeAutomation,
-                                onRestorePrevious = viewModel::restorePreviousAutomation
+                        // 9. Quran Audio Player (30 Para & 114 Surah)
+                        composable<QuranRoute> {
+                            QuranScreen(
+                                language = state.settings.language,
+                                playback = quranState,
+                                onPlayPara = { para, reciterId ->
+                                    QuranPlaybackService.playPara(
+                                        context = context,
+                                        paraNumber = para,
+                                        reciterId = reciterId,
+                                        language = state.settings.language
+                                    )
+                                },
+                                onPlaySurah = { surah, reciterId ->
+                                    QuranPlaybackService.playSurah(
+                                        context = context,
+                                        surahNumber = surah,
+                                        reciterId = reciterId,
+                                        language = state.settings.language
+                                    )
+                                },
+                                onTogglePause = {
+                                    QuranPlaybackService.togglePause(context, state.settings.language)
+                                },
+                                onNextItem = {
+                                    QuranPlaybackService.next(context, state.settings.language)
+                                },
+                                onPrevItem = {
+                                    QuranPlaybackService.previous(context, state.settings.language)
+                                },
+                                onSeekTo = { targetMs ->
+                                    QuranPlaybackService.seekTo(context, targetMs, state.settings.language)
+                                },
+                                onToggleRepeat = {
+                                    QuranPlaybackService.toggleRepeat(context, state.settings.language)
+                                },
+                                onStop = {
+                                    QuranPlaybackService.stop(context)
+                                }
                             )
                         }
 
-                        // 10. Schedule Preview
+                        // 10. Namaz Rakat Guide (replaces History tab)
+                        composable<NamazRakatRoute> {
+                            NamazRakatScreen(language = state.settings.language)
+                        }
+
+                        // 11. Schedule Preview
                         composable<SchedulePreviewRoute> {
                             SchedulePreviewScreen(
                                 state = state,
                                 onBack = { navController.popBackStack() },
                                 onRefresh = viewModel::refreshPrayerTimes
-                            )
-                        }
-
-                        // 11. Event History
-                        composable<EventHistoryRoute> {
-                            EventHistoryScreen(
-                                state = state,
-                                onClearLogs = viewModel::clearLogs
                             )
                         }
 
@@ -342,7 +368,8 @@ fun MainShell(viewModel: MainViewModel) {
                                 onSetNotifications = viewModel::setNotificationsEnabled,
                                 onSetAlertMinutes = viewModel::setUpcomingAlertMinutes,
                                 onToggleAdhan = viewModel::setAdhanEnabled,
-                                onTestAdhan = viewModel::testAdhan,
+                                onTestFajrAdhan = viewModel::testFajrAdhan,
+                                onTestAdhan = { viewModel.testAdhan() },
                                 onStopAdhan = viewModel::stopAdhan,
                                 onOpenAutomationSettings = { navController.navigate(AutomationSettingsRoute) },
                                 onOpenAbout = { navController.navigate(AboutRoute) }

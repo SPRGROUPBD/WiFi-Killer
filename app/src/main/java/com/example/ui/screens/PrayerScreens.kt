@@ -100,6 +100,7 @@ fun PrayerTimesScreen(
     onEditPrayerTime: (PrayerName, Int, Int) -> Unit,
     onResetPrayerTime: (PrayerName) -> Unit,
     onToggleAdhan: (Boolean) -> Unit,
+    onTestFajrAdhan: () -> Unit,
     onTestAdhan: () -> Unit,
     onStopAdhan: () -> Unit
 ) {
@@ -249,7 +250,11 @@ fun PrayerTimesScreen(
                                         style = MaterialTheme.typography.titleMedium
                                     )
                                     Text(
-                                        text = "WiFi OFF ${PrayerTimeEngine.formatTime(w.disconnectAtMillis, state.settings.timezoneId)} → ON ${PrayerTimeEngine.formatTime(w.reconnectAtMillis, state.settings.timezoneId)}",
+                                        text = if (w.prayerName == PrayerName.FAJR) {
+                                            if (isBn) "ফজর আযান (fajr.mp3)" else "Fajr Adhan (fajr.mp3)"
+                                        } else {
+                                            if (isBn) "আযান অ্যালার্ম সক্রিয়" else "Adhan alert enabled"
+                                        },
                                         style = MaterialTheme.typography.bodyMedium,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -279,7 +284,7 @@ fun PrayerTimesScreen(
             }
         }
 
-        // Adhan Audio Card (All 5 Prayers — bundled all_ajan.mp3)
+        // Adhan Audio Card (Fajr uses fajr.mp3; Dhuhr/Asr/Maghrib/Isha use dhuhr_asr_maghrib_isha.mp3)
         item {
             SectionCard {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -305,9 +310,9 @@ fun PrayerTimesScreen(
                                 )
                                 Text(
                                     text = if (isBn) {
-                                        "ফজর, যোহর, আসর, মাগরিব ও ইশা — সব ওয়াক্তে স্বয়ংক্রিয়ভাবে আযান বাজবে"
+                                        "ফজরে fajr.mp3 এবং যোহর, আসর, মাগরিব ও ইশায় Dhuhr, Asr, Maghrib, and Isha.mp3 বাজবে"
                                     } else {
-                                        "Plays all_ajan.mp3 automatically at Fajr, Dhuhr, Asr, Maghrib & Isha"
+                                        "Plays fajr.mp3 only for Fajr, and Dhuhr, Asr, Maghrib, and Isha.mp3 for the other 4 prayers"
                                     },
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -320,30 +325,57 @@ fun PrayerTimesScreen(
                             modifier = Modifier.testTag("prayers_adhan_switch")
                         )
                     }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
+                    if (state.isAdhanPlaying) {
                         OutlinedButton(
-                            onClick = { if (state.isAdhanPlaying) onStopAdhan() else onTestAdhan() },
+                            onClick = onStopAdhan,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(48.dp)
                                 .testTag("prayers_test_adhan_button")
                         ) {
                             Icon(
-                                imageVector = if (state.isAdhanPlaying) Icons.Default.StopCircle else Icons.Default.PlayArrow,
+                                imageVector = Icons.Default.StopCircle,
                                 contentDescription = null,
                                 modifier = Modifier.size(18.dp)
                             )
                             Spacer(Modifier.width(6.dp))
-                            Text(
-                                if (state.isAdhanPlaying) {
-                                    if (isBn) "আযান বন্ধ করুন" else "Stop Adhan"
-                                } else {
-                                    if (isBn) "আযান টেস্ট করুন" else "Test Adhan"
-                                }
-                            )
+                            Text(if (isBn) "আযান বন্ধ করুন" else "Stop Adhan")
+                        }
+                    } else {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            OutlinedButton(
+                                onClick = onTestFajrAdhan,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .testTag("prayers_test_fajr_adhan_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.PlayArrow,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(Modifier.width(4.dp))
+                                Text(if (isBn) "ফজর টেস্ট" else "Test Fajr")
+                            }
+                            OutlinedButton(
+                                onClick = onTestAdhan,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .testTag("prayers_test_adhan_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.PlayArrow,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(Modifier.width(4.dp))
+                                Text(if (isBn) "যোহর–ইশা টেস্ট" else "Test Dhuhr–Isha")
+                            }
                         }
                     }
                 }
@@ -571,11 +603,11 @@ fun PrayerScheduleSettingsScreen(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "${AppStrings.prayerName(selectedPrayer, lang)} WiFi Automation",
+                                text = "${AppStrings.prayerName(selectedPrayer, lang)} Adhan & Alert",
                                 style = MaterialTheme.typography.titleMedium
                             )
                             Text(
-                                text = if (isBn) "এই ওয়াক্তে স্বয়ংক্রিয়ভাবে ফোনের WiFi বন্ধ ও চালু হবে" else "Automatically pause phone WiFi for this prayer",
+                                text = if (isBn) "এই ওয়াক্তে স্বয়ংক্রিয়ভাবে আযান ও রিমাইন্ডার চলবে" else "Play Adhan and send reminder for this prayer",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -918,8 +950,8 @@ fun SchedulePreviewScreen(
                                     style = MaterialTheme.typography.labelLarge
                                 )
                                 val statusText = when {
-                                    !w.enabled -> "Disabled"
-                                    else -> "OFF ${PrayerTimeEngine.formatTime(w.disconnectAtMillis, state.settings.timezoneId)} → ON ${PrayerTimeEngine.formatTime(w.reconnectAtMillis, state.settings.timezoneId)}"
+                                    !w.enabled -> if (lang == AppLanguage.BENGALI) "বন্ধ" else "Disabled"
+                                    else -> PrayerTimeEngine.formatTime(w.prayerTimeMillis, state.settings.timezoneId)
                                 }
                                 Text(
                                     text = statusText,

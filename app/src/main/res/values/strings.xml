@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">WiFi Killer</string>
+    <string name="app_name">Dawat-e-Salah</string>
     <string name="app_tagline">Pray on Time. Stay Focused.</string>
     <string name="notification_channel_prayer_name">Prayer Time Alerts</string>
     <string name="notification_channel_prayer_desc">Upcoming Salah reminders</string>
@@ -9,4 +9,6 @@
     <string name="notification_channel_status_desc">Router connection, compatibility, and schedule sync alerts</string>
     <string name="notification_channel_adhan_name">Adhan Audio Playback</string>
     <string name="notification_channel_adhan_desc">Plays Adhan audio at prayer times with a Stop control</string>
+    <string name="notification_channel_quran_name">Quran Audio Playback</string>
+    <string name="notification_channel_quran_desc">Streams 30 Para Quran recitation with playback controls</string>
 </resources>

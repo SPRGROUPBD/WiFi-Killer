@@ -4,6 +4,8 @@ import com.example.prayer.PrayerTimeEngine
 import com.example.security.SecretCipher
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.time.LocalDate
 import java.time.ZoneId
 
@@ -17,6 +19,7 @@ class WiFiKillerRepository(
     private val prayerTimesDao = db.dailyPrayerTimesDao()
     private val logDao = db.automationLogDao()
     private val settingsDao = db.appSettingsDao()
+    private val settingsMutex = Mutex()
 
     val primaryRouter: Flow<RouterEntity?> = routerDao.observePrimaryRouter()
     val prayerSchedules: Flow<List<PrayerScheduleEntity>> = scheduleDao.observeSchedules()
@@ -31,17 +34,19 @@ class WiFiKillerRepository(
     }
 
     suspend fun ensureInitialized() {
-        val settings = settingsDao.getSettings()
-        val activeSettings = if (settings == null) {
-            val defaults = AppSettingsEntity(preferredExecutionMode = ExecutionMode.PHONE_WIFI_CONTROL)
-            settingsDao.upsertSettings(defaults)
-            defaults
-        } else if (settings.preferredExecutionMode != ExecutionMode.PHONE_WIFI_CONTROL) {
-            val migrated = settings.copy(preferredExecutionMode = ExecutionMode.PHONE_WIFI_CONTROL)
-            settingsDao.upsertSettings(migrated)
-            migrated
-        } else {
-            settings
+        val activeSettings = settingsMutex.withLock {
+            val settings = settingsDao.getSettings()
+            if (settings == null) {
+                val defaults = AppSettingsEntity(preferredExecutionMode = ExecutionMode.PHONE_WIFI_CONTROL)
+                settingsDao.upsertSettings(defaults)
+                defaults
+            } else if (settings.preferredExecutionMode != ExecutionMode.PHONE_WIFI_CONTROL) {
+                val migrated = settings.copy(preferredExecutionMode = ExecutionMode.PHONE_WIFI_CONTROL)
+                settingsDao.upsertSettings(migrated)
+                migrated
+            } else {
+                settings
+            }
         }
 
         val schedules = scheduleDao.getAllSchedules()
@@ -84,11 +89,12 @@ class WiFiKillerRepository(
         }
     }
 
-    suspend fun updateSettings(transform: (AppSettingsEntity) -> AppSettingsEntity): AppSettingsEntity {
-        val updated = transform(getSettings())
-        settingsDao.upsertSettings(updated)
-        return updated
-    }
+    suspend fun updateSettings(transform: (AppSettingsEntity) -> AppSettingsEntity): AppSettingsEntity =
+        settingsMutex.withLock {
+            val updated = transform(getSettings())
+            settingsDao.upsertSettings(updated)
+            updated
+        }
 
     suspend fun getSchedules(): List<PrayerScheduleEntity> {
         val current = scheduleDao.getAllSchedules()

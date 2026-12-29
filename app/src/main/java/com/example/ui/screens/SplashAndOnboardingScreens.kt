@@ -36,8 +36,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -76,10 +78,13 @@ fun SplashScreen(
         alpha.animateTo(1f, animationSpec = tween(450))
     }
 
+    val currentOnboardingCompleted by rememberUpdatedState(onboardingCompleted)
+    val currentOnNavigateNext by rememberUpdatedState(onNavigateNext)
+
     LaunchedEffect(isReady) {
         if (isReady) {
             delay(950)
-            onNavigateNext(!onboardingCompleted)
+            currentOnNavigateNext(!currentOnboardingCompleted)
         }
     }
 
@@ -159,24 +164,24 @@ fun OnboardingScreen(
         listOf(
             OnboardingPage(
                 icon = Icons.Default.Mosque,
-                titleEn = "Pray on Time. Stay Focused.",
-                titleBn = "সময়মতো নামাজ পড়ুন। মনোযোগী থাকুন।",
-                bodyEn = "WiFi Killer calculates all 5 daily Salah times for your location and automatically pauses your phone's connection so you can pray distraction-free.",
-                bodyBn = "WiFi Killer আপনার অবস্থানের জন্য দৈনিক ৫ ওয়াক্ত নামাজের সময়সূচি গণনা করে এবং নামাজের সময় ফোনের সংযোগ স্বয়ংক্রিয়ভাবে বন্ধ করে দেয়।"
+                titleEn = "Pray on Time with Adhan",
+                titleBn = "সময়মতো নামাজ ও অটো আযান",
+                bodyEn = "Dawat-e-Salah calculates all 5 daily Salah times for your location and plays dedicated Adhan audio automatically (fajr.mp3 for Fajr and a separate Adhan for Dhuhr, Asr, Maghrib & Isha).",
+                bodyBn = "Dawat-e-Salah আপনার অবস্থানের ৫ ওয়াক্ত নামাজের সময় গণনা করে এবং নামাজের সময় স্বয়ংক্রিয়ভাবে ফজর ও বাকি ৪ ওয়াক্তের জন্য আলাদা আযান বাজায়।"
             ),
             OnboardingPage(
                 icon = Icons.Default.Smartphone,
-                titleEn = "Prayer-Time Wi-Fi Control",
-                titleBn = "নামাজের সময় Wi-Fi নিয়ন্ত্রণ",
-                bodyEn = "No router or VPN needed. On Android 8–9 it toggles Wi-Fi automatically; on Android 10+ it alerts you at prayer start and end with a 1-tap Wi-Fi panel button.",
-                bodyBn = "কোনো রাউটার বা VPN লাগবে না। Android 8–9 এ সরাসরি Wi-Fi বন্ধ/চালু হবে; Android 10+ এ নামাজ শুরু ও শেষে ১ ক্লিকে Wi-Fi প্যানেল খোলার নোটিফিকেশন পাবেন।"
+                titleEn = "30 Para & 114 Surah Quran",
+                titleBn = "৩০ পারা ও ১১৪ সূরা কুরআন",
+                bodyEn = "Listen to the complete Holy Quran by Para (1–30) or Surah (1–114) recited by Sheikh Yasser Al-Dosari, Mishary Alafasy, and Abdur-Rahman As-Sudais.",
+                bodyBn = "ইয়াসির আল-দাওসারী, মিশারী আল-আফাসী ও আব্দুর রহমান আস-সুদাইসের কণ্ঠে সম্পূর্ণ ৩০ পারা ও ১১৪ সূরা তিলাওয়াত শুনুন।"
             ),
             OnboardingPage(
                 icon = Icons.Default.Lock,
-                titleEn = "100% On-Device & Private",
-                titleBn = "সম্পূর্ণ নিরাপদ ও ফোনের ভেতরেই কাজ করে",
-                bodyEn = "All prayer calculations and focus controls run locally on your phone with zero external servers or tracking.",
-                bodyBn = "নামাজের হিসাব ও ফোকাস কন্ট্রোল সম্পূর্ণ আপনার ফোনের ভেতরেই চলে—কোনো বাইরের সার্ভার বা ট্র্যাকিং নেই।"
+                titleEn = "Namaz Rakat Guide & Privacy",
+                titleBn = "নামাজের রাকাত গাইড ও প্রাইভেসি",
+                bodyEn = "Includes a complete Fard, Wajib, Sunnah, and Nafl rakat guide for daily and special prayers. Prayer schedules run completely on-device.",
+                bodyBn = "দৈনিক ও বিশেষ নামাজের ফরজ, ওয়াজিব, সুন্নাত ও নফল রাকাত গাইডসহ সব নামাজের হিসাব আপনার ফোনের ভেতরেই চলে।"
             )
         )
     }

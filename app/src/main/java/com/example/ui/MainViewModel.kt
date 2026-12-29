@@ -96,7 +96,7 @@ class MainViewModel(
     private val routerProbeFlow = MutableStateFlow<RouterBrandProbeResult?>(null)
     private val nativeSyncFlow = MutableStateFlow<NativeScheduleResult?>(null)
     private val locationBusyFlow = MutableStateFlow(false)
-    private val readyFlow = MutableStateFlow(false)
+    private val startupFlow = MutableStateFlow(StartupState())
 
     private val baseDataFlow = combine(
         repository.appSettings,
@@ -123,9 +123,9 @@ class MainViewModel(
         routerProbeFlow,
         nativeSyncFlow,
         locationBusyFlow,
-        readyFlow
-    ) { compat, probe, sync, locBusy, ready ->
-        DiagnosticsData(compat, probe, sync, locBusy, ready)
+        startupFlow
+    ) { compat, probe, sync, locBusy, startup ->
+        DiagnosticsData(compat, probe, sync, locBusy, startup)
     }
 
     private val adhanFlow = combine(
@@ -173,9 +173,15 @@ class MainViewModel(
 
         val phonePaused = !phoneWifiController.isPhoneWifiConnected()
 
+        val effectiveSettings = if (base.settings.onboardingCompleted) {
+            base.settings
+        } else {
+            base.settings.copy(onboardingCompleted = diag.startup.onboardingCompleted)
+        }
+
         MainUiState(
-            isReady = diag.ready,
-            settings = base.settings,
+            isReady = diag.startup.isReady,
+            settings = effectiveSettings,
             router = base.router,
             schedules = base.schedules,
             upcomingWeek = base.week,
@@ -209,8 +215,12 @@ class MainViewModel(
     init {
         viewModelScope.launch {
             repository.ensureInitialized()
+            val savedSettings = repository.getSettings()
             schedulerManager.rescheduleAll()
-            readyFlow.value = true
+            startupFlow.value = StartupState(
+                isReady = true,
+                onboardingCompleted = savedSettings.onboardingCompleted
+            )
             refreshNetworkInfo()
             repository.getPrimaryRouter()?.let {
                 refreshRouterStatus()
@@ -251,15 +261,33 @@ class MainViewModel(
         }
     }
 
-    fun testAdhan() {
+    fun testAdhan(prayerLabel: String = AdhanPlaybackService.TEST_REGULAR) {
         viewModelScope.launch {
             val lang = repository.getSettings().language
-            AdhanPlaybackService.play(appContext, "TEST", lang)
+            AdhanPlaybackService.play(appContext, prayerLabel, lang)
         }
     }
 
+    fun testFajrAdhan() = testAdhan(AdhanPlaybackService.TEST_FAJR)
+
     fun stopAdhan() {
         AdhanPlaybackService.stop(appContext)
+    }
+
+    fun finishOnboarding() {
+        startupFlow.value = startupFlow.value.copy(onboardingCompleted = true)
+        viewModelScope.launch {
+            repository.updateSettings {
+                it.copy(
+                    onboardingCompleted = true,
+                    preferredExecutionMode = ExecutionMode.PHONE_WIFI_CONTROL,
+                    masterAutomationEnabled = true,
+                    automationPausedUntil = 0L
+                )
+            }
+            schedulerManager.rescheduleAll()
+            routerFeedbackFlow.value = "Prayer times and Adhan alarms are ready."
+        }
     }
 
     fun enablePhoneAutoDisconnectMode() {
@@ -799,12 +827,17 @@ class MainViewModel(
         val feedback: String?
     )
 
+    private data class StartupState(
+        val isReady: Boolean = false,
+        val onboardingCompleted: Boolean = false
+    )
+
     private data class DiagnosticsData(
         val compat: CompatibilityReport?,
         val probe: RouterBrandProbeResult?,
         val sync: NativeScheduleResult?,
         val locBusy: Boolean,
-        val ready: Boolean
+        val startup: StartupState
     )
 
     private data class AdhanUiData(

@@ -206,6 +206,7 @@ fun AppSettingsScreen(
     onSetNotifications: (Boolean) -> Unit,
     onSetAlertMinutes: (Int) -> Unit,
     onToggleAdhan: (Boolean) -> Unit,
+    onTestFajrAdhan: () -> Unit,
     onTestAdhan: () -> Unit,
     onStopAdhan: () -> Unit,
     onOpenAutomationSettings: () -> Unit,
@@ -322,9 +323,9 @@ fun AppSettingsScreen(
                                 )
                                 Text(
                                     text = if (isBn) {
-                                        "ফজর, যোহর, আসর, মাগরিব ও ইশায় all_ajan.mp3 বাজবে"
+                                        "ফজরে fajr.mp3 এবং যোহর, আসর, মাগরিব ও ইশায় Dhuhr, Asr, Maghrib, and Isha.mp3 বাজবে"
                                     } else {
-                                        "Plays bundled all_ajan.mp3 at Fajr, Dhuhr, Asr, Maghrib & Isha"
+                                        "Plays fajr.mp3 only for Fajr, and Dhuhr, Asr, Maghrib, and Isha.mp3 for the other 4 prayers"
                                     },
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -337,26 +338,58 @@ fun AppSettingsScreen(
                             modifier = Modifier.testTag("settings_adhan_switch")
                         )
                     }
-                    OutlinedButton(
-                        onClick = { if (state.isAdhanPlaying) onStopAdhan() else onTestAdhan() },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(48.dp)
-                            .testTag("settings_test_adhan_button")
-                    ) {
-                        Icon(
-                            imageVector = if (state.isAdhanPlaying) Icons.Default.StopCircle else Icons.Default.PlayArrow,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            if (state.isAdhanPlaying) {
-                                if (isBn) "আযান বন্ধ করুন" else "Stop Adhan"
-                            } else {
-                                if (isBn) "আযান টেস্ট করুন" else "Test Adhan"
+                    if (state.isAdhanPlaying) {
+                        OutlinedButton(
+                            onClick = onStopAdhan,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("settings_test_adhan_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.StopCircle,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(if (isBn) "আযান বন্ধ করুন" else "Stop Adhan")
+                        }
+                    } else {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            OutlinedButton(
+                                onClick = onTestFajrAdhan,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .testTag("settings_test_fajr_adhan_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.PlayArrow,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(Modifier.width(4.dp))
+                                Text(if (isBn) "ফজর টেস্ট" else "Test Fajr")
                             }
-                        )
+                            OutlinedButton(
+                                onClick = onTestAdhan,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .testTag("settings_test_adhan_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.PlayArrow,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(Modifier.width(4.dp))
+                                Text(if (isBn) "যোহর–ইশা টেস্ট" else "Test Dhuhr–Isha")
+                            }
+                        }
                     }
                 }
             }
@@ -467,11 +500,11 @@ fun AboutScreen(
                             Text("Privacy & On-Device Focus", style = MaterialTheme.typography.titleMedium)
                         }
                         Text(
-                            text = "• Zero external servers, accounts, VPNs, or telemetry.\n" +
-                                "• Plays the bundled all_ajan.mp3 Adhan automatically at all 5 prayer times (Fajr, Dhuhr, Asr, Maghrib, Isha).\n" +
-                                "• On Android 8–9, toggles phone Wi-Fi directly at prayer time.\n" +
-                                "• On Android 10+, sends prayer-time notifications that open the official Android Wi-Fi panel for 1-tap toggling.\n" +
-                                "• Astronomical prayer calculations powered by Batoulapps Adhan (offline).",
+                            text = "• Complete 5 daily Salah schedules powered offline by Batoulapps Adhan.\n" +
+                                "• Plays bundled fajr.mp3 automatically at Fajr only, and Dhuhr, Asr, Maghrib, and Isha.mp3 at the other 4 prayers.\n" +
+                                "• Streams all 30 Para (Juz 1–30) and 114 Surahs of the Holy Quran recited by Yasser Al-Dosari, Mishary Alafasy & As-Sudais.\n" +
+                                "• Built-in Namaz Rakat guide covering Fard, Wajib, Sunnah, Nafl, Jumu'ah, Tarawih, Eid & Janazah.\n" +
+                                "• Zero accounts, VPNs, or tracking.",
                             style = MaterialTheme.typography.bodyMedium
                         )
                     }

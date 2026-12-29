@@ -105,24 +105,6 @@ class PrayerSchedulerManager(
                             bandsCsv = w.bands.joinToString(",") { it.name }
                         )
                     }
-                    if (w.disconnectAtMillis > now) {
-                        scheduleTrigger(
-                            triggerAtMillis = w.disconnectAtMillis,
-                            prayer = w.prayerName,
-                            action = ScheduledActionType.WIFI_OFF,
-                            dateStr = w.date,
-                            bandsCsv = w.bands.joinToString(",") { it.name }
-                        )
-                    }
-                    if (w.reconnectAtMillis > now) {
-                        scheduleTrigger(
-                            triggerAtMillis = w.reconnectAtMillis,
-                            prayer = w.prayerName,
-                            action = ScheduledActionType.WIFI_ON,
-                            dateStr = w.date,
-                            bandsCsv = w.bands.joinToString(",") { it.name }
-                        )
-                    }
                 }
             }
         }

@@ -100,7 +100,7 @@ class PrayerExecutionWorker(
             repository.logEvent(
                 prayerName = prayer.name,
                 action = "ADHAN_PLAY",
-                routerStatus = "all_ajan.mp3",
+                routerStatus = AdhanPlaybackService.audioLabelForPrayer(prayer.name),
                 executionStatus = "SUCCESS",
                 eventKey = eventKey
             )

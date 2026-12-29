@@ -71,8 +71,7 @@ import com.example.ui.components.WiFiKillerTopBar
 fun AutomationSettingsScreen(
     state: MainUiState,
     onBack: () -> Unit,
-    onToggleMaster: (Boolean) -> Unit,
-    onOpenWifiPanel: () -> Unit
+    onToggleMaster: (Boolean) -> Unit
 ) {
     val lang = state.settings.language
     val strings = UiText.of(lang)
@@ -102,7 +101,7 @@ fun AutomationSettingsScreen(
                         Column(modifier = Modifier.weight(1f)) {
                             Text(strings.masterAutomation, style = MaterialTheme.typography.titleMedium)
                             Text(
-                                text = if (isBn) "সব ওয়াক্তের অটোমেটিক ফোন WiFi বিরতি চালু/বন্ধ করুন" else "Master switch for all automated prayer pause schedules",
+                                text = if (isBn) "সব ওয়াক্তের আযান ও নামাজের অ্যালার্ম চালু/বন্ধ করুন" else "Master switch for all prayer alerts and Adhan alarms",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -112,67 +111,6 @@ fun AutomationSettingsScreen(
                             onCheckedChange = onToggleMaster,
                             modifier = Modifier.testTag("automation_master_switch")
                         )
-                    }
-                }
-            }
-
-            // Phone Auto-Disconnect Mode
-            item {
-                SectionCard {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                                Icon(
-                                    imageVector = Icons.Default.Smartphone,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary
-                                )
-                                Spacer(Modifier.width(8.dp))
-                                Text(
-                                    text = if (state.isLegacyPhoneWifiSupported) {
-                                        if (isBn) "সরাসরি ফোন Wi-Fi টগল" else "Direct Phone Wi-Fi Toggle"
-                                    } else {
-                                        if (isBn) "Wi-Fi প্যানেল রিমাইন্ডার মোড" else "Wi-Fi Panel Reminder Mode"
-                                    },
-                                    style = MaterialTheme.typography.titleMedium
-                                )
-                            }
-                            StatusPill(
-                                label = if (state.isLegacyPhoneWifiSupported) {
-                                    if (isBn) "অটো টগল" else "Auto"
-                                } else {
-                                    if (isBn) "১-ট্যাপ" else "1-Tap"
-                                },
-                                containerColor = MaterialTheme.colorScheme.primaryContainer,
-                                contentColor = MaterialTheme.colorScheme.onPrimaryContainer
-                            )
-                        }
-                        Text(
-                            text = if (state.isLegacyPhoneWifiSupported) {
-                                if (isBn) "Android 8–9 এ নামাজের সময় ফোনের Wi-Fi সরাসরি বন্ধ হবে এবং সময় শেষে আবার চালু হবে।" else "On Android 8–9, your phone's Wi-Fi radio toggles OFF at prayer time and ON automatically when prayer finishes."
-                            } else {
-                                if (isBn) "Android 10+ এ VPN ছাড়া কোনো অ্যাপ সরাসরি Wi-Fi বন্ধ করতে পারে না। তাই নামাজ শুরু ও শেষে নোটিফিকেশন আসবে, যেখান থেকে ১ ট্যাপে Wi-Fi প্যানেল খুলে বন্ধ/চালু করতে পারবেন।" else "Without a VPN, Android 10+ blocks apps from switching Wi-Fi off automatically. At prayer start and end, you'll receive an alert with a 1-tap button to open the system Wi-Fi panel."
-                            },
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        if (!state.isLegacyPhoneWifiSupported) {
-                            FilledTonalButton(
-                                onClick = onOpenWifiPanel,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(48.dp)
-                                    .testTag("automation_open_wifi_panel_button")
-                            ) {
-                                Icon(Icons.Default.Wifi, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(8.dp))
-                                Text(if (isBn) "ফোনের Wi-Fi প্যানেল খুলুন" else "Open System Wi-Fi Panel")
-                            }
-                        }
                     }
                 }
             }
@@ -191,23 +129,15 @@ fun AutomationSettingsScreen(
                             )
                             Spacer(Modifier.width(8.dp))
                             Text(
-                                text = if (isBn) "নির্ভরযোগ্যতা ও সীমাবদ্ধতা" else "Reliability & Execution Guarantees",
+                                text = if (isBn) "সঠিক সময়ে আযান ও অ্যালার্ম" else "Exact Prayer & Adhan Alarms",
                                 style = MaterialTheme.typography.titleMedium
                             )
                         }
                         Text(
-                            text = if (state.isLegacyPhoneWifiSupported) {
-                                if (isBn) {
-                                    "নামাজের সময় হলেই ফোনের Wi-Fi সরাসরি বন্ধ হবে এবং নির্ধারিত সময় শেষে আবার চালু হবে। অ্যালার্ম ঠিকমতো কাজ করতে ব্যাটারি অপ্টিমাইজেশন বন্ধ রাখুন।"
-                                } else {
-                                    "On Android 8–9, Wi-Fi toggles automatically at prayer time and reconnects when prayer finishes. Keep exact alarms enabled for accurate timing."
-                                }
+                            text = if (isBn) {
+                                "সঠিক সময়ে ফজর ও বাকি ৪ ওয়াক্তের আযান বাজাতে exact alarms এবং নোটিফিকেশন অনুমতি চালু রাখুন।"
                             } else {
-                                if (isBn) {
-                                    "Android 10+ এ অ্যাপ থেকে সরাসরি Wi-Fi বন্ধ করা যায় না (কোনো VPN ব্যবহার করা হচ্ছে না)। সঠিক সময়ে নোটিফিকেশন পেতে exact alarms ও নোটিফিকেশন অনুমতি চালু রাখুন।"
-                                } else {
-                                    "No VPN service is used. On Android 10+, prayer-time notifications open the official Android Wi-Fi panel so you can toggle Wi-Fi in one tap. Keep exact alarms enabled for accurate timing."
-                                }
+                                "Keep exact alarms and notifications enabled so Adhan plays accurately at every prayer time."
                             },
                             style = MaterialTheme.typography.bodyMedium
                         )
@@ -243,23 +173,27 @@ fun ManualControlScreen(
     onTogglePhoneWifi: (Boolean) -> Unit,
     onPauseAutomation: (Long?) -> Unit,
     onResumeAutomation: () -> Unit,
-    onRestorePrevious: () -> Unit
+    onRestorePrevious: () -> Unit,
+    onBack: () -> Unit
 ) {
     val lang = state.settings.language
     val strings = UiText.of(lang)
     val isBn = lang == AppLanguage.BENGALI
     val isPaused = state.settings.automationPausedUntil > System.currentTimeMillis()
 
-    LazyColumn(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(horizontal = 16.dp),
-        contentPadding = PaddingValues(top = 12.dp, bottom = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
-        item {
-            Text(strings.manualControlTitle, style = MaterialTheme.typography.headlineSmall)
+    Scaffold(
+        topBar = {
+            WiFiKillerTopBar(title = strings.manualControlTitle, onBack = onBack)
         }
+    ) { innerPadding ->
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .padding(horizontal = 16.dp),
+            contentPadding = PaddingValues(top = 8.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
 
         // Dedicated Phone Wi-Fi Control Card
         item {
@@ -433,5 +367,6 @@ fun ManualControlScreen(
                 }
             }
         }
+    }
     }
 }

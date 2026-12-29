@@ -49,7 +49,7 @@ class ScheduleAlarmReceiver : BroadcastReceiver() {
                                 repository.logEvent(
                                     prayerName = prayer,
                                     action = "ADHAN_PLAY",
-                                    routerStatus = "all_ajan.mp3",
+                                    routerStatus = AdhanPlaybackService.audioLabelForPrayer(prayer),
                                     executionStatus = "SUCCESS",
                                     eventKey = eventKey
                                 )

@@ -1,6 +1,6 @@
 {
-  "name": "WiFi Killer",
-  "description": "Automatic Namaz Scheduler that controls your home WiFi router radio during the five daily Islamic prayer times and restores it afterward.",
+  "name": "Dawat-e-Salah",
+  "description": "Automatic Namaz Scheduler with 30 Para Quran Audio Player, prayer-time Adhan, and automatic phone Wi-Fi control.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

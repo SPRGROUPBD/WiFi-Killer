@@ -8,6 +8,8 @@ data class UiStrings(
     val navDashboard: String,
     val navPrayers: String,
     val navControl: String,
+    val navQuran: String,
+    val navRakats: String,
     val navHistory: String,
     val navSettings: String,
     val routerStatus: String,
@@ -57,15 +59,17 @@ data class UiStrings(
 
 object UiText {
     private val en = UiStrings(
-        appName = "WiFi Killer",
+        appName = "Dawat-e-Salah",
         tagline = "Pray on Time. Stay Focused.",
         navDashboard = "Home",
         navPrayers = "Prayers",
         navControl = "Control",
+        navQuran = "Quran",
+        navRakats = "Rakats",
         navHistory = "History",
         navSettings = "Settings",
-        routerStatus = "Phone",
-        wifiRadioStatus = "Phone Connection",
+        routerStatus = "Adhan",
+        wifiRadioStatus = "Adhan Audio",
         schedulerStatus = "Mode",
         nextPrayer = "Next Prayer",
         disconnectIn = "Pause in",
@@ -82,7 +86,7 @@ object UiText {
         schedulePreviewTitle = "7-Day Schedule Preview",
         historyTitle = "Automation History",
         appSettingsTitle = "App Settings",
-        aboutTitle = "About WiFi Killer",
+        aboutTitle = "About Dawat-e-Salah",
         detectGatewayIp = "Detect Network",
         testAndSave = "Save",
         refreshStatus = "Refresh",
@@ -105,20 +109,22 @@ object UiText {
         onLabel = "ON",
         minutesShort = "min",
         activePrayerPause = "Prayer Focus Mode Active",
-        notConfiguredHint = "Automatically pauses your phone WiFi/internet during each prayer time and restores it afterward.",
+        notConfiguredHint = "Daily prayer times, automatic Adhan audio, 30 Para & 114 Surah Quran, and Namaz Rakat guide.",
         localNetworkNotice = "Everything runs locally on your device with zero external servers."
     )
 
     private val bn = UiStrings(
-        appName = "WiFi Killer",
+        appName = "Dawat-e-Salah",
         tagline = "সময়মতো নামাজ পড়ুন। মনোযোগী থাকুন।",
         navDashboard = "হোম",
         navPrayers = "নামাজ",
         navControl = "নিয়ন্ত্রণ",
+        navQuran = "কুরআন",
+        navRakats = "রাকাত",
         navHistory = "ইতিহাস",
         navSettings = "সেটিংস",
-        routerStatus = "ফোন",
-        wifiRadioStatus = "ফোন সংযোগ",
+        routerStatus = "আযান",
+        wifiRadioStatus = "আযান অডিও",
         schedulerStatus = "মোড",
         nextPrayer = "পরবর্তী নামাজ",
         disconnectIn = "বিরতি শুরু",
@@ -158,7 +164,7 @@ object UiText {
         onLabel = "চালু",
         minutesShort = "মিনিট",
         activePrayerPause = "নামাজের মনোযোগ মোড সক্রিয়",
-        notConfiguredHint = "প্রতিটি নামাজের সময় আপনার ফোনের WiFi/ইন্টারনেট স্বয়ংক্রিয়ভাবে বন্ধ হবে এবং সময় শেষে আবার চালু হবে।",
+        notConfiguredHint = "দৈনিক নামাজের সময়সূচি, অটো আযান, ৩০ পারা ও ১১৪ সূরা কুরআন এবং নামাজের রাকাত গাইড।",
         localNetworkNotice = "সবকিছু আপনার ফোনের ভেতরেই কাজ করে, কোনো বাইরের সার্ভার ব্যবহার হয় না।"
     )
 
