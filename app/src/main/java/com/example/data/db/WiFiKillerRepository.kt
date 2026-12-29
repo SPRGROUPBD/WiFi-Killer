@@ -33,9 +33,13 @@ class WiFiKillerRepository(
     suspend fun ensureInitialized() {
         val settings = settingsDao.getSettings()
         val activeSettings = if (settings == null) {
-            val defaults = AppSettingsEntity()
+            val defaults = AppSettingsEntity(preferredExecutionMode = ExecutionMode.PHONE_WIFI_CONTROL)
             settingsDao.upsertSettings(defaults)
             defaults
+        } else if (settings.preferredExecutionMode != ExecutionMode.PHONE_WIFI_CONTROL) {
+            val migrated = settings.copy(preferredExecutionMode = ExecutionMode.PHONE_WIFI_CONTROL)
+            settingsDao.upsertSettings(migrated)
+            migrated
         } else {
             settings
         }

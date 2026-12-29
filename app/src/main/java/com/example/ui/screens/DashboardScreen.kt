@@ -29,6 +29,8 @@ import androidx.compose.material.icons.filled.PauseCircle
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Router
 import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.Smartphone
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material.icons.filled.WifiOff
@@ -55,6 +57,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.db.AppLanguage
+import com.example.data.db.ExecutionMode
 import com.example.data.db.PrayerName
 import com.example.data.db.PrayerScheduleEntity
 import com.example.data.db.RouterConnectionStatus
@@ -78,36 +81,30 @@ import com.example.ui.theme.JetBrainsMono
 fun DashboardScreen(
     state: MainUiState,
     onToggleLanguage: () -> Unit,
-    onRefreshRouter: () -> Unit,
-    onOpenRouterSetup: () -> Unit,
-    onOpenCompatibility: () -> Unit,
     onOpenAutomationSettings: () -> Unit,
     onOpenSchedulePreview: () -> Unit,
     onOpenPrayerSchedule: (PrayerName) -> Unit,
     onTogglePrayerEnabled: (PrayerScheduleEntity, Boolean) -> Unit,
-    onManualWifiToggle: (Boolean, Set<WifiBand>) -> Unit,
-    onOpenManualControl: () -> Unit
+    onOpenManualControl: () -> Unit,
+    onRequestVpnConsent: () -> Unit,
+    onTogglePhoneWifi: (Boolean) -> Unit
 ) {
     val lang = state.settings.language
     val strings = UiText.of(lang)
     val isBn = lang == AppLanguage.BENGALI
-    val router = state.router
-    val radioStatus = state.radioStatus
+    val needsVpnPermission = !state.isLegacyPhoneWifiSupported && !state.isPhoneVpnGranted
 
     val isPaused = state.settings.automationPausedUntil > System.currentTimeMillis()
     val schedulerLabel = when {
         !state.settings.masterAutomationEnabled -> if (isBn) "বন্ধ" else "Disabled"
         isPaused -> if (isBn) "বিরতিতে" else "Paused"
-        router?.nativeSchedulingActive == true -> if (isBn) "রাউটার নেটিভ" else "Router Native"
-        else -> if (isBn) "অ্যান্ড্রয়েড অটো" else "Android Auto"
+        else -> if (isBn) "ফোন অটো" else "Phone Auto"
     }
 
-    val wifiRadioLabel = when {
-        router == null -> if (isBn) "অজানা (সেটআপ নেই)" else "Unconfigured"
-        radioStatus == null -> if (isBn) "যাচাই হয়নি" else "Not Polled"
-        !radioStatus.authenticated -> if (isBn) "যাচাই ব্যর্থ" else "Unverified"
-        radioStatus.isAnyWifiEnabled -> strings.onLabel
-        else -> strings.offLabel
+    val wifiRadioLabel = if (state.isPhoneWifiPaused) {
+        if (isBn) "বিরতিতে (বন্ধ)" else "Paused (OFF)"
+    } else {
+        if (isBn) "চালু (সংযুক্ত)" else "Active (ON)"
     }
 
     LazyColumn(
@@ -159,21 +156,15 @@ fun DashboardScreen(
                         )
                     }
                     IconButton(
-                        onClick = onRefreshRouter,
-                        modifier = Modifier.testTag("dashboard_refresh_router_button")
+                        onClick = onOpenAutomationSettings,
+                        modifier = Modifier.testTag("dashboard_automation_button")
                     ) {
                         Icon(
-                            imageVector = Icons.Default.Refresh,
-                            contentDescription = strings.refreshStatus
+                            imageVector = Icons.Default.Tune,
+                            contentDescription = strings.automationSettingsTitle
                         )
                     }
                 }
-            }
-        }
-
-        if (state.isRouterBusy) {
-            item {
-                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
             }
         }
 
@@ -278,7 +269,7 @@ fun DashboardScreen(
             }
         }
 
-        // Router & Scheduler Live Telemetry Card
+        // Phone Auto-Disconnect Status Card
         item {
             SectionCard {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -289,23 +280,23 @@ fun DashboardScreen(
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
                             Icon(
-                                imageVector = Icons.Default.Router,
+                                imageVector = Icons.Default.Smartphone,
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.primary
                             )
                             Spacer(Modifier.width(10.dp))
                             Column {
                                 Text(
-                                    text = router?.routerName ?: (if (isBn) "রাউটার সেটআপ নেই" else "No Router Configured"),
+                                    text = if (isBn) "ফোন WiFi অটো-বন্ধ" else "Phone Auto-Disconnect",
                                     style = MaterialTheme.typography.titleMedium,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
-                                    text = if (router != null) {
-                                        "${router.routerModel} • ${router.routerIP}"
+                                    text = if (state.isLegacyPhoneWifiSupported) {
+                                        if (isBn) "সরাসরি ফোন WiFi টগল (Android 8–9)" else "Direct phone WiFi toggle (Android 8–9)"
                                     } else {
-                                        strings.notConfiguredHint
+                                        if (isBn) "লোকাল Focus VPN (ফোনের ভেতরেই কাজ করে)" else "On-device Focus VPN (local only)"
                                     },
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -313,22 +304,23 @@ fun DashboardScreen(
                             }
                         }
 
-                        val status = router?.connectionStatus ?: RouterConnectionStatus.NOT_CONFIGURED
                         StatusPill(
-                            label = AppStrings.connectionStatusLabel(status, lang),
-                            containerColor = when (status) {
-                                RouterConnectionStatus.CONNECTED -> MaterialTheme.colorScheme.primaryContainer
-                                RouterConnectionStatus.UNSUPPORTED, RouterConnectionStatus.AUTH_FAILED, RouterConnectionStatus.UNREACHABLE ->
-                                    MaterialTheme.colorScheme.errorContainer
-                                else -> MaterialTheme.colorScheme.surfaceVariant
+                            label = when {
+                                needsVpnPermission -> if (isBn) "অনুমতি দিন" else "Needs Setup"
+                                state.isPhoneWifiPaused -> if (isBn) "বিরতিতে" else "Paused"
+                                else -> if (isBn) "প্রস্তুত" else "Ready"
                             },
-                            contentColor = when (status) {
-                                RouterConnectionStatus.CONNECTED -> MaterialTheme.colorScheme.onPrimaryContainer
-                                RouterConnectionStatus.UNSUPPORTED, RouterConnectionStatus.AUTH_FAILED, RouterConnectionStatus.UNREACHABLE ->
-                                    MaterialTheme.colorScheme.onErrorContainer
-                                else -> MaterialTheme.colorScheme.onSurfaceVariant
+                            containerColor = when {
+                                needsVpnPermission -> MaterialTheme.colorScheme.errorContainer
+                                state.isPhoneWifiPaused -> MaterialTheme.colorScheme.tertiaryContainer
+                                else -> MaterialTheme.colorScheme.primaryContainer
                             },
-                            icon = if (status == RouterConnectionStatus.CONNECTED) Icons.Default.CheckCircle else Icons.Default.ErrorOutline
+                            contentColor = when {
+                                needsVpnPermission -> MaterialTheme.colorScheme.onErrorContainer
+                                state.isPhoneWifiPaused -> MaterialTheme.colorScheme.onTertiaryContainer
+                                else -> MaterialTheme.colorScheme.onPrimaryContainer
+                            },
+                            icon = if (needsVpnPermission) Icons.Default.ErrorOutline else Icons.Default.CheckCircle
                         )
                     }
 
@@ -379,27 +371,21 @@ fun DashboardScreen(
                         }
                     }
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        OutlinedButton(
-                            onClick = onOpenRouterSetup,
+                    if (needsVpnPermission) {
+                        Button(
+                            onClick = onRequestVpnConsent,
                             modifier = Modifier
-                                .weight(1f)
-                                .testTag("dashboard_router_setup_button")
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("dashboard_vpn_grant_button")
                         ) {
-                            Icon(Icons.Default.Tune, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text(strings.setupRouter, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
-                        OutlinedButton(
-                            onClick = onOpenCompatibility,
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("dashboard_compatibility_button")
-                        ) {
-                            Text(strings.compatibilityCheck, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Icon(Icons.Default.Shield, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = if (isBn) "Focus VPN অনুমতি দিন (একবার)" else "Grant Focus VPN Permission (Once)",
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                     }
                 }
@@ -416,7 +402,7 @@ fun DashboardScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = strings.manualControlTitle,
+                            text = if (isBn) "ফোন WiFi নিয়ন্ত্রণ" else "Phone WiFi Control",
                             style = MaterialTheme.typography.titleMedium
                         )
                         FilledTonalButton(
@@ -433,10 +419,7 @@ fun DashboardScreen(
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Button(
-                            onClick = {
-                                onManualWifiToggle(false, setOf(WifiBand.BAND_2_4_GHZ, WifiBand.BAND_5_GHZ))
-                            },
-                            enabled = !state.isRouterBusy && router != null,
+                            onClick = { onTogglePhoneWifi(false) },
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = MaterialTheme.colorScheme.error
                             ),
@@ -447,13 +430,14 @@ fun DashboardScreen(
                         ) {
                             Icon(Icons.Default.WifiOff, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text(strings.manualWifiOff, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(
+                                text = if (isBn) "এখন বিরতি" else "Pause Phone",
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                         Button(
-                            onClick = {
-                                onManualWifiToggle(true, setOf(WifiBand.BAND_2_4_GHZ, WifiBand.BAND_5_GHZ))
-                            },
-                            enabled = !state.isRouterBusy && router != null,
+                            onClick = { onTogglePhoneWifi(true) },
                             modifier = Modifier
                                 .weight(1f)
                                 .height(48.dp)
@@ -461,7 +445,11 @@ fun DashboardScreen(
                         ) {
                             Icon(Icons.Default.Wifi, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text(strings.manualWifiOn, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(
+                                text = if (isBn) "আবার চালু" else "Restore",
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                     }
                 }

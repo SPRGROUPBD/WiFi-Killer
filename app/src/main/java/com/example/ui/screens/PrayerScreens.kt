@@ -508,7 +508,7 @@ fun PrayerScheduleSettingsScreen(
                                 style = MaterialTheme.typography.titleMedium
                             )
                             Text(
-                                text = if (isBn) "এই ওয়াক্তে স্বয়ংক্রিয়ভাবে WiFi বন্ধ ও চালু হবে" else "Automatically toggle router WiFi for this prayer",
+                                text = if (isBn) "এই ওয়াক্তে স্বয়ংক্রিয়ভাবে ফোনের WiFi বন্ধ ও চালু হবে" else "Automatically pause phone WiFi for this prayer",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -698,37 +698,10 @@ fun PrayerScheduleSettingsScreen(
                 }
             }
 
-            // Band Selection & Manual Time Adjustment
+            // Manual Time Adjustment
             item {
                 SectionCard {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text(
-                            text = if (isBn) "টার্গেট WiFi ব্যান্ড" else "Target WiFi Bands",
-                            style = MaterialTheme.typography.titleMedium
-                        )
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            WifiBand.entries.forEach { band ->
-                                val active = band in selectedBands
-                                FilterChip(
-                                    selected = active,
-                                    onClick = {
-                                        val next = if (active && selectedBands.size > 1) {
-                                            selectedBands - band
-                                        } else {
-                                            selectedBands + band
-                                        }
-                                        selectedBands = next
-                                    },
-                                    label = { Text(AppStrings.bandLabel(band, lang)) }
-                                )
-                            }
-                        }
-
-                        HorizontalDivider()
-
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,

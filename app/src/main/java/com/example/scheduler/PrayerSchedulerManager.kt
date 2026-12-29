@@ -166,7 +166,11 @@ class PrayerSchedulerManager(
             supportsNativeScheduling = result.installed || router.supportsNativeScheduling,
             nativeSchedulingActive = result.installed && result.verified,
             customOffEndpoint = router.customOffEndpoint,
-            customOnEndpoint = router.customOnEndpoint
+            customOnEndpoint = router.customOnEndpoint,
+            remoteManagementEnabled = router.remoteManagementEnabled,
+            remoteHost = router.remoteHost,
+            remotePort = router.remotePort,
+            remoteUseHttps = router.remoteUseHttps
         )
         repository.logEvent(
             prayerName = "ALL",

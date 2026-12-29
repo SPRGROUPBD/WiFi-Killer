@@ -26,8 +26,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Mosque
-import androidx.compose.material.icons.filled.Router
-import androidx.compose.material.icons.filled.WifiOff
+import androidx.compose.material.icons.filled.Smartphone
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -152,8 +151,7 @@ private data class OnboardingPage(
 fun OnboardingScreen(
     language: AppLanguage,
     onSelectLanguage: (AppLanguage) -> Unit,
-    onFinishToDashboard: () -> Unit,
-    onFinishToRouterSetup: () -> Unit
+    onFinishToDashboard: () -> Unit
 ) {
     val strings = UiText.of(language)
     val isBn = language == AppLanguage.BENGALI
@@ -163,22 +161,22 @@ fun OnboardingScreen(
                 icon = Icons.Default.Mosque,
                 titleEn = "Pray on Time. Stay Focused.",
                 titleBn = "সময়মতো নামাজ পড়ুন। মনোযোগী থাকুন।",
-                bodyEn = "WiFi Killer automatically calculates all 5 daily Salah times for your location and pauses your home WiFi router radio so your family can pray distraction-free.",
-                bodyBn = "WiFi Killer আপনার অবস্থানের জন্য দৈনিক ৫ ওয়াক্ত নামাজের সময়সূচি গণনা করে এবং নামাজের সময় হোম রাউটারের WiFi স্বয়ংক্রিয়ভাবে বন্ধ করে দেয়।"
+                bodyEn = "WiFi Killer calculates all 5 daily Salah times for your location and automatically pauses your phone's connection so you can pray distraction-free.",
+                bodyBn = "WiFi Killer আপনার অবস্থানের জন্য দৈনিক ৫ ওয়াক্ত নামাজের সময়সূচি গণনা করে এবং নামাজের সময় ফোনের সংযোগ স্বয়ংক্রিয়ভাবে বন্ধ করে দেয়।"
             ),
             OnboardingPage(
-                icon = Icons.Default.Router,
-                titleEn = "Real Router Radio Control",
-                titleBn = "সরাসরি রাউটার রেডিও নিয়ন্ত্রণ",
-                bodyEn = "Supports OpenWrt (ubus), MikroTik (RouterOS API + native router scheduling), compatible TP-Link local models, and custom LAN APIs—without dropping your WAN or rebooting.",
-                bodyBn = "OpenWrt, MikroTik (রাউটার-নেটিভ শিডিউলসহ) ও সমর্থিত TP-Link রাউটারের শুধু WiFi রেডিও বন্ধ/চালু করে—রাউটার রিবুট না করেই।"
+                icon = Icons.Default.Smartphone,
+                titleEn = "Automatic Phone Pause & Restore",
+                titleBn = "স্বয়ংক্রিয় ফোন বিরতি ও পুনরায় চালু",
+                bodyEn = "No router setup needed. On Android 8–9 it toggles WiFi directly; on Android 10+ it uses an on-device Focus VPN to pause internet during Salah and reconnect automatically.",
+                bodyBn = "কোনো রাউটার সেটআপ লাগবে না। Android 8–9 এ সরাসরি WiFi বন্ধ/চালু হবে; Android 10+ এ লোকাল Focus VPN দিয়ে নামাজের সময় ইন্টারনেট বন্ধ হয়ে সময় শেষে অটো চালু হবে।"
             ),
             OnboardingPage(
                 icon = Icons.Default.Lock,
-                titleEn = "Private & Local LAN Only",
-                titleBn = "সম্পূর্ণ নিরাপদ ও লোকাল LAN ভিত্তিক",
-                bodyEn = "Router passwords are encrypted on-device with Android Keystore AES-256 and never leave your home WiFi network.",
-                bodyBn = "রাউটারের পাসওয়ার্ড Android Keystore-এ এনক্রিপ্ট থাকে এবং কখনোই বাইরের সার্ভারে পাঠানো হয় না।"
+                titleEn = "100% On-Device & Private",
+                titleBn = "সম্পূর্ণ নিরাপদ ও ফোনের ভেতরেই কাজ করে",
+                bodyEn = "All prayer calculations and focus controls run locally on your phone with zero external servers or tracking.",
+                bodyBn = "নামাজের হিসাব ও ফোকাস কন্ট্রোল সম্পূর্ণ আপনার ফোনের ভেতরেই চলে—কোনো বাইরের সার্ভার বা ট্র্যাকিং নেই।"
             )
         )
     }
@@ -318,34 +316,16 @@ fun OnboardingScreen(
                 Text(strings.continueBtn)
             }
         } else {
-            Column(
+            Button(
+                onClick = onFinishToDashboard,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .widthIn(max = 520.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                    .widthIn(max = 520.dp)
+                    .height(52.dp)
+                    .testTag("onboarding_get_started_button"),
+                shape = RoundedCornerShape(16.dp)
             ) {
-                Button(
-                    onClick = onFinishToRouterSetup,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(52.dp)
-                        .testTag("onboarding_setup_router_button"),
-                    shape = RoundedCornerShape(16.dp)
-                ) {
-                    Icon(Icons.Default.Router, contentDescription = null)
-                    Spacer(Modifier.width(8.dp))
-                    Text(strings.setupRouter)
-                }
-                OutlinedButton(
-                    onClick = onFinishToDashboard,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(50.dp)
-                        .testTag("onboarding_get_started_button"),
-                    shape = RoundedCornerShape(16.dp)
-                ) {
-                    Text(strings.getStarted)
-                }
+                Text(strings.getStarted)
             }
         }
     }

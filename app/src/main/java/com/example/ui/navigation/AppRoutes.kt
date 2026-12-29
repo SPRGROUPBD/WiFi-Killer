@@ -12,12 +12,6 @@ data object OnboardingRoute
 data object DashboardRoute
 
 @Serializable
-data object RouterSetupRoute
-
-@Serializable
-data object RouterCompatibilityRoute
-
-@Serializable
 data object PrayerTimesRoute
 
 @Serializable

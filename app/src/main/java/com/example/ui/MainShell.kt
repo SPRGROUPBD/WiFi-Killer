@@ -60,8 +60,6 @@ import com.example.ui.navigation.ManualControlRoute
 import com.example.ui.navigation.OnboardingRoute
 import com.example.ui.navigation.PrayerScheduleSettingsRoute
 import com.example.ui.navigation.PrayerTimesRoute
-import com.example.ui.navigation.RouterCompatibilityRoute
-import com.example.ui.navigation.RouterSetupRoute
 import com.example.ui.navigation.SchedulePreviewRoute
 import com.example.ui.navigation.SplashRoute
 import com.example.ui.screens.AboutScreen
@@ -73,8 +71,6 @@ import com.example.ui.screens.ManualControlScreen
 import com.example.ui.screens.OnboardingScreen
 import com.example.ui.screens.PrayerScheduleSettingsScreen
 import com.example.ui.screens.PrayerTimesScreen
-import com.example.ui.screens.RouterCompatibilityScreen
-import com.example.ui.screens.RouterSetupScreen
 import com.example.ui.screens.SchedulePreviewScreen
 import com.example.ui.screens.SplashScreen
 import com.example.ui.theme.WiFiKillerTheme
@@ -99,6 +95,36 @@ fun MainShell(viewModel: MainViewModel) {
     val notifPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { }
+
+    val vpnConsentLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) {
+        viewModel.refreshPhoneVpnPermission()
+    }
+
+    val requestPhoneVpnConsent: () -> Unit = {
+        val intent = viewModel.getPhoneVpnPrepareIntent()
+        if (intent != null) {
+            vpnConsentLauncher.launch(intent)
+        } else {
+            viewModel.refreshPhoneVpnPermission()
+        }
+    }
+
+    val onEnablePhoneMode: () -> Unit = {
+        viewModel.enablePhoneAutoDisconnectMode()
+        if (!state.isPhoneVpnGranted && !state.isLegacyPhoneWifiSupported) {
+            requestPhoneVpnConsent()
+        }
+    }
+
+    val onTogglePhoneWifi: (Boolean) -> Unit = { enabled ->
+        if (!enabled && !state.isPhoneVpnGranted && !state.isLegacyPhoneWifiSupported) {
+            requestPhoneVpnConsent()
+        } else {
+            viewModel.togglePhoneWifi(enabled)
+        }
+    }
 
     LaunchedEffect(state.settings.onboardingCompleted) {
         if (state.settings.onboardingCompleted && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -231,16 +257,13 @@ fun MainShell(viewModel: MainViewModel) {
                                 onSelectLanguage = viewModel::setLanguage,
                                 onFinishToDashboard = {
                                     viewModel.completeOnboarding()
+                                    viewModel.enablePhoneAutoDisconnectMode()
                                     navController.navigate(DashboardRoute) {
                                         popUpTo(OnboardingRoute) { inclusive = true }
                                     }
-                                },
-                                onFinishToRouterSetup = {
-                                    viewModel.completeOnboarding()
-                                    navController.navigate(DashboardRoute) {
-                                        popUpTo(OnboardingRoute) { inclusive = true }
+                                    if (!state.isPhoneVpnGranted && !state.isLegacyPhoneWifiSupported) {
+                                        requestPhoneVpnConsent()
                                     }
-                                    navController.navigate(RouterSetupRoute)
                                 }
                             )
                         }
@@ -257,9 +280,6 @@ fun MainShell(viewModel: MainViewModel) {
                                     }
                                     viewModel.setLanguage(next)
                                 },
-                                onRefreshRouter = viewModel::refreshRouterStatus,
-                                onOpenRouterSetup = { navController.navigate(RouterSetupRoute) },
-                                onOpenCompatibility = { navController.navigate(RouterCompatibilityRoute) },
                                 onOpenAutomationSettings = { navController.navigate(AutomationSettingsRoute) },
                                 onOpenSchedulePreview = { navController.navigate(SchedulePreviewRoute) },
                                 onOpenPrayerSchedule = { prayer ->
@@ -268,33 +288,9 @@ fun MainShell(viewModel: MainViewModel) {
                                 onTogglePrayerEnabled = { schedule, enabled ->
                                     viewModel.updatePrayerSchedule(schedule.copy(enabled = enabled))
                                 },
-                                onManualWifiToggle = viewModel::toggleManualWifi,
-                                onOpenManualControl = { navigateTopTab(ManualControlRoute) }
-                            )
-                        }
-
-                        // 4. Router Setup
-                        composable<RouterSetupRoute> {
-                            RouterSetupScreen(
-                                state = state,
-                                onBack = { navController.popBackStack() },
-                                onDetectGateway = viewModel::refreshNetworkInfo,
-                                onAutoDetectBrand = viewModel::probeRouterBrand,
-                                onRefreshStatus = viewModel::refreshRouterStatus,
-                                onTestRemote = viewModel::testRemoteConnection,
-                                onTestAndSave = viewModel::testAndSaveRouter,
-                                onOpenCompatibility = { navController.navigate(RouterCompatibilityRoute) }
-                            )
-                        }
-
-                        // 5. Router Compatibility
-                        composable<RouterCompatibilityRoute> {
-                            RouterCompatibilityScreen(
-                                state = state,
-                                onBack = { navController.popBackStack() },
-                                onDetectGateway = viewModel::refreshNetworkInfo,
-                                onAutoDetectBrand = viewModel::probeRouterBrand,
-                                onRunCheck = viewModel::runCompatibilityCheck
+                                onOpenManualControl = { navigateTopTab(ManualControlRoute) },
+                                onRequestVpnConsent = requestPhoneVpnConsent,
+                                onTogglePhoneWifi = onTogglePhoneWifi
                             )
                         }
 
@@ -333,8 +329,7 @@ fun MainShell(viewModel: MainViewModel) {
                                 state = state,
                                 onBack = { navController.popBackStack() },
                                 onToggleMaster = viewModel::setMasterAutomation,
-                                onChangeExecutionMode = viewModel::setExecutionMode,
-                                onSyncNativeSchedule = viewModel::syncNativeScheduleToRouter
+                                onRequestVpnConsent = requestPhoneVpnConsent
                             )
                         }
 
@@ -342,11 +337,11 @@ fun MainShell(viewModel: MainViewModel) {
                         composable<ManualControlRoute> {
                             ManualControlScreen(
                                 state = state,
-                                onManualWifiToggle = viewModel::toggleManualWifi,
+                                onRequestVpnConsent = requestPhoneVpnConsent,
+                                onTogglePhoneWifi = onTogglePhoneWifi,
                                 onPauseAutomation = viewModel::pauseAutomation,
                                 onResumeAutomation = viewModel::resumeAutomation,
-                                onRestorePrevious = viewModel::restorePreviousAutomation,
-                                onOpenRouterSetup = { navController.navigate(RouterSetupRoute) }
+                                onRestorePrevious = viewModel::restorePreviousAutomation
                             )
                         }
 
@@ -376,9 +371,7 @@ fun MainShell(viewModel: MainViewModel) {
                                 onSetNotifications = viewModel::setNotificationsEnabled,
                                 onSetAlertMinutes = viewModel::setUpcomingAlertMinutes,
                                 onOpenAutomationSettings = { navController.navigate(AutomationSettingsRoute) },
-                                onOpenRouterSetup = { navController.navigate(RouterSetupRoute) },
-                                onOpenAbout = { navController.navigate(AboutRoute) },
-                                onClearCredentials = viewModel::deleteRouterCredentials
+                                onOpenAbout = { navController.navigate(AboutRoute) }
                             )
                         }
 

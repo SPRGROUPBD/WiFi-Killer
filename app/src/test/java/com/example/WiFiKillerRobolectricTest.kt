@@ -2,12 +2,14 @@ package com.example
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import com.example.data.db.ExecutionMode
 import com.example.data.db.PrayerName
 import com.example.data.db.RouterConnectionStatus
 import com.example.data.db.RouterIntegrationType
 import com.example.data.db.WiFiKillerDatabase
 import com.example.data.db.WiFiKillerRepository
 import com.example.data.db.WifiBand
+import com.example.phone.PhoneWifiController
 import com.example.prayer.PrayerTimeEngine
 import com.example.router.NetworkDiscoveryService
 import com.example.router.OpenWrtUbusAdapter
@@ -499,5 +501,24 @@ class WiFiKillerRobolectricTest {
         assertEquals(true, remoteCfg?.useHttps)
         assertEquals(true, remoteCfg?.allowRemoteManagement)
         assertEquals("secret", remoteCfg?.password)
+    }
+
+    @Test
+    fun `phone auto-disconnect execution mode persists and controller respects Android 10 plus restrictions`() = runBlocking {
+        repository.ensureInitialized()
+        repository.updateSettings {
+            it.copy(preferredExecutionMode = ExecutionMode.PHONE_WIFI_CONTROL)
+        }
+        assertEquals(
+            ExecutionMode.PHONE_WIFI_CONTROL,
+            repository.getSettings().preferredExecutionMode
+        )
+
+        val controller = PhoneWifiController(context)
+        // Robolectric runs on SDK 36 (Android 10+), so direct WifiManager.setWifiEnabled is disabled.
+        assertFalse(controller.isLegacyDirectWifiSupported())
+        val pauseAttempt = controller.setPhoneWifiEnabled(enabled = false, prayerLabel = "Fajr")
+        // Either VPN consent is required or service started cleanly without throwing.
+        assertTrue(pauseAttempt.needsVpnConsent || pauseAttempt.success)
     }
 }

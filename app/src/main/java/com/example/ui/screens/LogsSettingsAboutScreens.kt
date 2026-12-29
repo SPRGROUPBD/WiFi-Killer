@@ -137,7 +137,7 @@ fun EventHistoryScreen(
                         )
                         Spacer(Modifier.height(10.dp))
                         Text(
-                            text = if (isBn) "এখনো কোনো ইভেন্ট রেকর্ড হয়নি।" else "No router automation events recorded yet.",
+                            text = if (isBn) "এখনো কোনো ইভেন্ট রেকর্ড হয়নি।" else "No prayer focus events recorded yet.",
                             style = MaterialTheme.typography.bodyLarge,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -203,9 +203,7 @@ fun AppSettingsScreen(
     onSetNotifications: (Boolean) -> Unit,
     onSetAlertMinutes: (Int) -> Unit,
     onOpenAutomationSettings: () -> Unit,
-    onOpenRouterSetup: () -> Unit,
-    onOpenAbout: () -> Unit,
-    onClearCredentials: () -> Unit
+    onOpenAbout: () -> Unit
 ) {
     val lang = state.settings.language
     val strings = UiText.of(lang)
@@ -305,11 +303,15 @@ fun AppSettingsScreen(
                         Spacer(Modifier.width(8.dp))
                         Column {
                             Text(
-                                text = "Android Keystore AES-256-GCM",
+                                text = if (isBn) "অন-ডিভাইস প্রাইভেসি" else "On-Device Privacy",
                                 style = MaterialTheme.typography.titleMedium
                             )
                             Text(
-                                text = if (state.isKeystoreReady) "Hardware/Keystore credential vault active" else "Keystore unavailable",
+                                text = if (isBn) {
+                                    "কোনো বাইরের সার্ভার বা পাসওয়ার্ড সংরক্ষণ নেই"
+                                } else {
+                                    "Runs locally on your phone with zero external servers"
+                                },
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -318,9 +320,6 @@ fun AppSettingsScreen(
 
                     OutlinedButton(onClick = onOpenAutomationSettings, modifier = Modifier.fillMaxWidth()) {
                         Text(strings.automationSettingsTitle)
-                    }
-                    OutlinedButton(onClick = onOpenRouterSetup, modifier = Modifier.fillMaxWidth()) {
-                        Text(strings.setupRouter)
                     }
                     OutlinedButton(
                         onClick = onOpenAbout,
@@ -331,15 +330,6 @@ fun AppSettingsScreen(
                         Icon(Icons.Default.Info, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
                         Text(strings.aboutTitle)
-                    }
-                    if (state.router != null) {
-                        Button(
-                            onClick = onClearCredentials,
-                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text(if (isBn) "রাউটার পাসওয়ার্ড মুছে ফেলুন" else "Clear Stored Router Credentials")
-                        }
                     }
                 }
             }
@@ -392,7 +382,7 @@ fun AboutScreen(
                             color = MaterialTheme.colorScheme.primary
                         )
                         Text(
-                            text = "Version 1.0 • Automatic Namaz Router Scheduler",
+                            text = "Version 1.0 • Automatic Namaz Phone WiFi Scheduler",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -406,12 +396,12 @@ fun AboutScreen(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(Icons.Default.Lock, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                             Spacer(Modifier.width(8.dp))
-                            Text("Privacy & Local Security", style = MaterialTheme.typography.titleMedium)
+                            Text("Privacy & On-Device Focus", style = MaterialTheme.typography.titleMedium)
                         }
                         Text(
-                            text = "• Zero third-party servers or telemetry.\n" +
-                                "• Router credentials encrypted with Android Keystore AES-256-GCM.\n" +
-                                "• Communicates strictly with your configured local LAN router.\n" +
+                            text = "• Zero external servers, accounts, or telemetry.\n" +
+                                "• On Android 8–9, toggles phone WiFi directly at prayer time.\n" +
+                                "• On Android 10+, uses a local on-device Focus VPN that never routes traffic outside your phone.\n" +
                                 "• Astronomical prayer calculations powered by Batoulapps Adhan (offline).",
                             style = MaterialTheme.typography.bodyMedium
                         )

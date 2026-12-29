@@ -4,6 +4,7 @@ import android.content.Context
 import com.example.data.db.WiFiKillerDatabase
 import com.example.data.db.WiFiKillerRepository
 import com.example.notifications.NotificationHelper
+import com.example.phone.PhoneWifiController
 import com.example.prayer.LocationService
 import com.example.prayer.PrayerTimeEngine
 import com.example.router.NetworkDiscoveryService
@@ -20,6 +21,7 @@ class AppContainer(context: Context) {
     val networkDiscovery: NetworkDiscoveryService = NetworkDiscoveryService(context)
     val repository: WiFiKillerRepository = WiFiKillerRepository(database, cipher, prayerEngine)
     val routerManager: RouterManager = RouterManager(repository, networkDiscovery)
+    val phoneWifiController: PhoneWifiController = PhoneWifiController(context)
     val notificationHelper: NotificationHelper = NotificationHelper(context)
     val schedulerManager: PrayerSchedulerManager = PrayerSchedulerManager(
         context = context,

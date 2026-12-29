@@ -24,17 +24,21 @@ import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.PauseCircle
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Restore
+import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.Smartphone
 import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material.icons.filled.WifiOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -68,14 +72,13 @@ fun AutomationSettingsScreen(
     state: MainUiState,
     onBack: () -> Unit,
     onToggleMaster: (Boolean) -> Unit,
-    onChangeExecutionMode: (ExecutionMode) -> Unit,
-    onSyncNativeSchedule: () -> Unit
+    onRequestVpnConsent: () -> Unit
 ) {
     val lang = state.settings.language
     val strings = UiText.of(lang)
     val isBn = lang == AppLanguage.BENGALI
     val context = LocalContext.current
-    val router = state.router
+    val needsVpnPermission = !state.isLegacyPhoneWifiSupported && !state.isPhoneVpnGranted
 
     Scaffold(
         topBar = {
@@ -90,10 +93,6 @@ fun AutomationSettingsScreen(
             contentPadding = PaddingValues(top = 8.dp, bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            if (state.isRouterBusy) {
-                item { LinearProgressIndicator(modifier = Modifier.fillMaxWidth()) }
-            }
-
             item {
                 SectionCard {
                     Row(
@@ -104,7 +103,7 @@ fun AutomationSettingsScreen(
                         Column(modifier = Modifier.weight(1f)) {
                             Text(strings.masterAutomation, style = MaterialTheme.typography.titleMedium)
                             Text(
-                                text = if (isBn) "সব ওয়াক্তের অটোমেটিক WiFi শিডিউল চালু/বন্ধ করুন" else "Master switch for all automated prayer WiFi schedules",
+                                text = if (isBn) "সব ওয়াক্তের অটোমেটিক ফোন WiFi বিরতি চালু/বন্ধ করুন" else "Master switch for all automated prayer pause schedules",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -118,51 +117,62 @@ fun AutomationSettingsScreen(
                 }
             }
 
-            // Execution Strategy (Native Router vs Android Background)
+            // Phone Auto-Disconnect Mode
             item {
                 SectionCard {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text(
-                            text = if (isBn) "শিডিউল পরিচালনার মাধ্যম" else "Execution Architecture",
-                            style = MaterialTheme.typography.titleMedium
-                        )
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            ExecutionMode.entries.forEach { mode ->
-                                val label = when (mode) {
-                                    ExecutionMode.AUTO_PREFER_ROUTER -> "Auto (Router Native + Phone)"
-                                    ExecutionMode.ANDROID_BACKGROUND_ONLY -> "Android Background Controller"
-                                    ExecutionMode.ROUTER_NATIVE_ONLY -> "Router Native Only"
-                                }
-                                FilterChip(
-                                    selected = state.settings.preferredExecutionMode == mode,
-                                    onClick = { onChangeExecutionMode(mode) },
-                                    label = { Text(label) }
+                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                                Icon(
+                                    imageVector = Icons.Default.Smartphone,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    text = if (state.isLegacyPhoneWifiSupported) {
+                                        if (isBn) "সরাসরি ফোন WiFi টগল" else "Direct Phone WiFi Toggle"
+                                    } else {
+                                        if (isBn) "লোকাল Focus VPN মোড" else "Local Focus VPN Mode"
+                                    },
+                                    style = MaterialTheme.typography.titleMedium
                                 )
                             }
-                        }
-
-                        Button(
-                            onClick = onSyncNativeSchedule,
-                            enabled = !state.isRouterBusy && router != null,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(48.dp)
-                                .testTag("automation_sync_native_button")
-                        ) {
-                            Icon(Icons.Default.CloudSync, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text(strings.syncRouterSchedule)
-                        }
-
-                        state.nativeSyncResult?.let { res ->
-                            Text(
-                                text = res.message,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = if (res.installed) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
+                            StatusPill(
+                                label = if (needsVpnPermission) {
+                                    if (isBn) "অনুমতি প্রয়োজন" else "Permission Needed"
+                                } else {
+                                    if (isBn) "অনুমোদিত" else "Granted"
+                                },
+                                containerColor = if (needsVpnPermission) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.primaryContainer,
+                                contentColor = if (needsVpnPermission) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onPrimaryContainer
                             )
+                        }
+                        Text(
+                            text = if (state.isLegacyPhoneWifiSupported) {
+                                if (isBn) "Android 8–9 এ নামাজের সময় ফোনের WiFi সরাসরি বন্ধ হবে এবং সময় শেষে আবার চালু হবে।" else "On Android 8–9, your phone's WiFi radio toggles OFF at prayer time and ON automatically when prayer finishes."
+                            } else {
+                                if (isBn) "Android 10+ এ গুগলের নিয়মে সরাসরি WiFi বন্ধ করা যায় না। তাই কোনো সার্ভার ছাড়াই এই লোকাল Focus VPN দিয়ে নামাজের সময় ফোনের ইন্টারনেট বন্ধ ও সময় শেষে অটো চালু হবে।" else "Android 10+ blocks third-party apps from turning off the WiFi radio directly. This on-device Focus VPN pauses all internet at prayer time and restores it automatically when prayer ends—zero external servers."
+                            },
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        if (needsVpnPermission) {
+                            Button(
+                                onClick = onRequestVpnConsent,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .testTag("automation_vpn_grant_button")
+                            ) {
+                                Icon(Icons.Default.Shield, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text(if (isBn) "Focus VPN অনুমতি দিন" else "Grant Focus Permission")
+                            }
                         }
                     }
                 }
@@ -187,10 +197,10 @@ fun AutomationSettingsScreen(
                             )
                         }
                         Text(
-                            text = if (router?.nativeSchedulingActive == true) {
-                                "Native router scheduling is active and verified on your router. Prayer ON/OFF commands execute directly on the router even if your phone is powered off."
+                            text = if (isBn) {
+                                "ফোন অটো-বন্ধ মোড চালু আছে। নামাজের সময় হলেই ফোনের WiFi/ইন্টারনেট স্বয়ংক্রিয়ভাবে বন্ধ হবে এবং নির্ধারিত সময় শেষে আবার চালু হবে। অ্যালার্ম ঠিকমতো কাজ করতে ব্যাটারি অপ্টিমাইজেশন বন্ধ রাখুন।"
                             } else {
-                                "Your current router uses Android Background Execution (AlarmManager + WorkManager). For reliable execution when the app is closed, keep your phone connected to your home WiFi and disable aggressive battery optimization."
+                                "Phone Auto-Disconnect is active. Your phone pauses internet automatically at prayer time and restores it when the prayer window finishes. Keep exact alarms enabled and disable aggressive battery optimization."
                             },
                             style = MaterialTheme.typography.bodyMedium
                         )
@@ -222,19 +232,17 @@ fun AutomationSettingsScreen(
 @Composable
 fun ManualControlScreen(
     state: MainUiState,
-    onManualWifiToggle: (Boolean, Set<WifiBand>) -> Unit,
+    onRequestVpnConsent: () -> Unit,
+    onTogglePhoneWifi: (Boolean) -> Unit,
     onPauseAutomation: (Long?) -> Unit,
     onResumeAutomation: () -> Unit,
-    onRestorePrevious: () -> Unit,
-    onOpenRouterSetup: () -> Unit
+    onRestorePrevious: () -> Unit
 ) {
     val lang = state.settings.language
     val strings = UiText.of(lang)
     val isBn = lang == AppLanguage.BENGALI
-    var selectedBands by remember {
-        mutableStateOf(setOf(WifiBand.BAND_2_4_GHZ, WifiBand.BAND_5_GHZ))
-    }
     val isPaused = state.settings.automationPausedUntil > System.currentTimeMillis()
+    val needsVpnPermission = !state.isLegacyPhoneWifiSupported && !state.isPhoneVpnGranted
 
     LazyColumn(
         modifier = Modifier
@@ -247,48 +255,67 @@ fun ManualControlScreen(
             Text(strings.manualControlTitle, style = MaterialTheme.typography.headlineSmall)
         }
 
-        if (state.isRouterBusy) {
-            item { LinearProgressIndicator(modifier = Modifier.fillMaxWidth()) }
-        }
-
-        if (state.router == null) {
-            item {
-                SectionCard {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text(strings.notConfiguredHint, style = MaterialTheme.typography.bodyLarge)
-                        Button(onClick = onOpenRouterSetup, modifier = Modifier.fillMaxWidth()) {
-                            Text(strings.setupRouter)
-                        }
-                    }
-                }
-            }
-        }
-
-        // Band Target & Direct Radio Controls
+        // Dedicated Phone Auto-Disconnect Card
         item {
             SectionCard {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(
-                        text = if (isBn) "সরাসরি রাউটার WiFi নিয়ন্ত্রণ" else "Direct Router WiFi Radio Control",
-                        style = MaterialTheme.typography.titleMedium
-                    )
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        WifiBand.entries.forEach { band ->
-                            val selected = band in selectedBands
-                            FilterChip(
-                                selected = selected,
-                                onClick = {
-                                    selectedBands = if (selected && selectedBands.size > 1) {
-                                        selectedBands - band
-                                    } else {
-                                        selectedBands + band
-                                    }
-                                },
-                                label = { Text(AppStrings.bandLabel(band, lang)) }
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                            Icon(
+                                imageVector = Icons.Default.Smartphone,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary
                             )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = if (isBn) "ফোন WiFi অটো-বন্ধ" else "Phone WiFi Auto-Pause",
+                                style = MaterialTheme.typography.titleMedium
+                            )
+                        }
+                        StatusPill(
+                            label = when {
+                                needsVpnPermission -> if (isBn) "অনুমতি দিন" else "Permission"
+                                state.isPhoneWifiPaused -> if (isBn) "বন্ধ আছে" else "Paused"
+                                else -> if (isBn) "চালু আছে" else "Connected"
+                            },
+                            containerColor = when {
+                                needsVpnPermission -> MaterialTheme.colorScheme.errorContainer
+                                state.isPhoneWifiPaused -> MaterialTheme.colorScheme.tertiaryContainer
+                                else -> MaterialTheme.colorScheme.primaryContainer
+                            },
+                            contentColor = when {
+                                needsVpnPermission -> MaterialTheme.colorScheme.onErrorContainer
+                                state.isPhoneWifiPaused -> MaterialTheme.colorScheme.onTertiaryContainer
+                                else -> MaterialTheme.colorScheme.onPrimaryContainer
+                            }
+                        )
+                    }
+
+                    Text(
+                        text = if (state.isLegacyPhoneWifiSupported) {
+                            if (isBn) "Android 8–9 এ সরাসরি ফোনের WiFi বন্ধ/চালু হবে।" else "Toggles phone WiFi directly on Android 8–9."
+                        } else {
+                            if (isBn) "Android 10+ এ লোকাল Focus VPN দিয়ে ইন্টারনেট বন্ধ ও নামাজ শেষে অটো চালু হবে (একবার অনুমতি দিন)।" else "On Android 10+, uses a local on-device Focus VPN to pause internet at prayer time and reconnect automatically."
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+
+                    if (needsVpnPermission) {
+                        Button(
+                            onClick = onRequestVpnConsent,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("phone_vpn_grant_button")
+                        ) {
+                            Icon(Icons.Default.Shield, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text(if (isBn) "Focus VPN অনুমতি দিন (একবার)" else "Grant Focus Permission")
                         }
                     }
 
@@ -297,31 +324,29 @@ fun ManualControlScreen(
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Button(
-                            onClick = { onManualWifiToggle(false, selectedBands) },
-                            enabled = !state.isRouterBusy && state.router != null,
+                            onClick = { onTogglePhoneWifi(false) },
                             colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
                             shape = RoundedCornerShape(14.dp),
                             modifier = Modifier
                                 .weight(1f)
-                                .height(52.dp)
-                                .testTag("manual_wifi_off_button")
+                                .height(50.dp)
+                                .testTag("phone_wifi_off_button")
                         ) {
-                            Icon(Icons.Default.WifiOff, contentDescription = null)
+                            Icon(Icons.Default.WifiOff, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text(strings.manualWifiOff)
+                            Text(if (isBn) "ফোন বন্ধ করুন" else "Pause Phone Now", maxLines = 1)
                         }
                         Button(
-                            onClick = { onManualWifiToggle(true, selectedBands) },
-                            enabled = !state.isRouterBusy && state.router != null,
+                            onClick = { onTogglePhoneWifi(true) },
                             shape = RoundedCornerShape(14.dp),
                             modifier = Modifier
                                 .weight(1f)
-                                .height(52.dp)
-                                .testTag("manual_wifi_on_button")
+                                .height(50.dp)
+                                .testTag("phone_wifi_on_button")
                         ) {
-                            Icon(Icons.Default.Wifi, contentDescription = null)
+                            Icon(Icons.Default.Wifi, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text(strings.manualWifiOn)
+                            Text(if (isBn) "আবার চালু করুন" else "Restore Now", maxLines = 1)
                         }
                     }
 

@@ -5,8 +5,6 @@ import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import com.example.WiFiKillerApp
 import com.example.data.db.PrayerName
-import com.example.data.db.RouterConnectionStatus
-import com.example.data.db.WifiBand
 
 class PrayerExecutionWorker(
     appContext: Context,
@@ -16,13 +14,10 @@ class PrayerExecutionWorker(
     override suspend fun doWork(): Result {
         val container = (applicationContext as WiFiKillerApp).container
         val repository = container.repository
-        val routerManager = container.routerManager
         val notifier = container.notificationHelper
 
         val prayerStr = inputData.getString(PrayerSchedulerManager.EXTRA_PRAYER) ?: return Result.failure()
         val actionStr = inputData.getString(PrayerSchedulerManager.EXTRA_ACTION) ?: return Result.failure()
-        val dateStr = inputData.getString(PrayerSchedulerManager.EXTRA_DATE).orEmpty()
-        val bandsCsv = inputData.getString(PrayerSchedulerManager.EXTRA_BANDS).orEmpty()
         val eventKey = inputData.getString(PrayerSchedulerManager.EXTRA_EVENT_KEY).orEmpty()
 
         val prayer = runCatching { PrayerName.valueOf(prayerStr) }.getOrNull() ?: return Result.failure()
@@ -88,77 +83,31 @@ class PrayerExecutionWorker(
             return Result.success()
         }
 
-        val router = repository.getPrimaryRouter()
-        if (router == null) {
-            repository.logEvent(
-                prayerName = prayer.name,
-                action = action.name,
-                routerStatus = "No Router Configured",
-                executionStatus = "FAILED",
-                errorMessage = "Please configure your router in Router Setup.",
-                eventKey = eventKey
-            )
-            if (settings.notificationsEnabled) {
-                notifier.notifyScheduleExecutionFailure(
-                    prayer,
-                    action.name,
-                    "No router configured",
-                    lang
-                )
-            }
-            return Result.failure()
-        }
-
         val targetEnabled = action == ScheduledActionType.WIFI_ON
-        val bands = bandsCsv.split(",")
-            .mapNotNull { runCatching { WifiBand.valueOf(it.trim()) }.getOrNull() }
-            .ifEmpty { schedule?.bandsSet()?.toList() ?: listOf(WifiBand.BAND_2_4_GHZ, WifiBand.BAND_5_GHZ) }
-            .toSet()
-
-        val opResult = routerManager.setWifiEnabled(router, targetEnabled, bands)
-
-        if (opResult.success) {
-            repository.updateRouterConnectionStatus(router.id, RouterConnectionStatus.CONNECTED)
-            repository.logEvent(
-                prayerName = prayer.name,
-                action = action.name,
-                routerStatus = opResult.routerStatusSummary,
-                executionStatus = "SUCCESS",
-                eventKey = eventKey
-            )
-            if (settings.notificationsEnabled) {
+        val phoneResult = container.phoneWifiController.setPhoneWifiEnabled(
+            enabled = targetEnabled,
+            prayerLabel = prayer.name
+        )
+        repository.logEvent(
+            prayerName = prayer.name,
+            action = if (targetEnabled) "PHONE_WIFI_ON" else "PHONE_WIFI_OFF",
+            routerStatus = phoneResult.methodUsed,
+            executionStatus = if (phoneResult.success) "SUCCESS" else "FAILED",
+            errorMessage = if (phoneResult.success) null else phoneResult.message,
+            eventKey = eventKey
+        )
+        if (settings.notificationsEnabled) {
+            if (phoneResult.success) {
                 if (targetEnabled) {
-                    notifier.notifyWifiReconnected(prayer, lang)
+                    notifier.notifyPhoneWifiRestored(prayer, lang)
                 } else {
-                    notifier.notifyWifiDisconnected(prayer, lang)
+                    notifier.notifyPhoneWifiPaused(prayer, lang)
                 }
-            }
-            return Result.success()
-        } else {
-            val statusToSave = if (opResult.unsupportedReason != null) {
-                RouterConnectionStatus.UNSUPPORTED
             } else {
-                RouterConnectionStatus.UNREACHABLE
+                notifier.notifyScheduleExecutionFailure(prayer, action.name, phoneResult.message, lang)
             }
-            repository.updateRouterConnectionStatus(router.id, statusToSave)
-            val errMsg = opResult.errorMessage ?: "Router command failed"
-            repository.logEvent(
-                prayerName = prayer.name,
-                action = action.name,
-                routerStatus = opResult.routerStatusSummary,
-                executionStatus = "FAILED",
-                errorMessage = errMsg,
-                eventKey = eventKey
-            )
-            if (settings.notificationsEnabled) {
-                if (opResult.unsupportedReason != null) {
-                    notifier.notifyUnsupportedRouter(opResult.unsupportedReason, lang)
-                } else {
-                    notifier.notifyScheduleExecutionFailure(prayer, action.name, errMsg, lang)
-                }
-            }
-            return Result.failure()
         }
+        return if (phoneResult.success) Result.success() else Result.failure()
     }
 }
 
@@ -177,11 +126,6 @@ class DailyScheduleRefreshWorker(
         val settings = repository.getSettings()
         repository.refreshSevenDayPrayerTimes(settings)
         scheduler.rescheduleAll()
-
-        val router = repository.getPrimaryRouter()
-        if (router != null && router.nativeSchedulingActive && settings.masterAutomationEnabled) {
-            scheduler.syncNativeScheduleToRouter()
-        }
 
         if (settings.notificationsEnabled) {
             notifier.notifyScheduleUpdateSuccess(

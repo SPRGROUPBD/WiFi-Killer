@@ -48,7 +48,8 @@ enum class ThemePreference {
 enum class ExecutionMode {
     AUTO_PREFER_ROUTER,
     ANDROID_BACKGROUND_ONLY,
-    ROUTER_NATIVE_ONLY
+    ROUTER_NATIVE_ONLY,
+    PHONE_WIFI_CONTROL
 }
 
 enum class CalculationMethodOption {
@@ -160,7 +161,7 @@ data class AppSettingsEntity(
     val previousMasterAutomationEnabled: Boolean = true,
     val onboardingCompleted: Boolean = false,
     val themeMode: ThemePreference = ThemePreference.SYSTEM,
-    val preferredExecutionMode: ExecutionMode = ExecutionMode.AUTO_PREFER_ROUTER,
+    val preferredExecutionMode: ExecutionMode = ExecutionMode.PHONE_WIFI_CONTROL,
     val notificationsEnabled: Boolean = true,
     val upcomingAlertMinutes: Int = 5
 )

@@ -94,6 +94,26 @@ class NotificationHelper(private val context: Context) {
         post(3000 + prayer.order, CHANNEL_WIFI, title, body)
     }
 
+    fun notifyPhoneWifiPaused(prayer: PrayerName, lang: AppLanguage) {
+        val title = if (lang == AppLanguage.BENGALI) "ফোনের WiFi / ইন্টারনেট বিরতিতে" else "Phone WiFi Paused"
+        val body = if (lang == AppLanguage.BENGALI) {
+            "${AppStrings.prayerPossessiveBn(prayer)} নামাজের সময় হয়েছে। সময় শেষ হলে ফোনের সংযোগ নিজে থেকেই চালু হবে।"
+        } else {
+            "It is time for ${AppStrings.prayerName(prayer, lang)} prayer. Your phone internet is paused and will reconnect automatically when prayer ends."
+        }
+        post(2100 + prayer.order, CHANNEL_WIFI, title, body)
+    }
+
+    fun notifyPhoneWifiRestored(prayer: PrayerName, lang: AppLanguage) {
+        val title = if (lang == AppLanguage.BENGALI) "ফোনের WiFi পুনরায় চালু হয়েছে" else "Phone WiFi Reconnected"
+        val body = if (lang == AppLanguage.BENGALI) {
+            "${AppStrings.prayerPossessiveBn(prayer)} নামাজের সময় শেষ। ফোনের WiFi / ইন্টারনেট আবার চালু হয়েছে।"
+        } else {
+            "${AppStrings.prayerName(prayer, lang)} duration has ended. Your phone WiFi / internet is back ON."
+        }
+        post(3100 + prayer.order, CHANNEL_WIFI, title, body)
+    }
+
     fun notifyRouterDisconnected(reason: String, lang: AppLanguage) {
         val title = if (lang == AppLanguage.BENGALI) "রাউটার সংযোগ বিচ্ছিন্ন" else "Router Disconnected"
         val body = if (lang == AppLanguage.BENGALI) {
