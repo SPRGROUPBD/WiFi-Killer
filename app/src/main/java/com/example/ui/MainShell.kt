@@ -12,15 +12,15 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.FormatListNumbered
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.MenuBook
-import androidx.compose.material.icons.filled.Mosque
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.FormatListNumbered
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.MenuBook
-import androidx.compose.material.icons.outlined.Mosque
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
@@ -43,7 +43,6 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavDestination.Companion.hasRoute
-import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
@@ -51,6 +50,7 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
 import com.example.data.db.AppLanguage
 import com.example.i18n.UiText
+import com.example.quran.QuranPlaybackService
 import com.example.ui.navigation.AboutRoute
 import com.example.ui.navigation.AppSettingsRoute
 import com.example.ui.navigation.AutomationSettingsRoute
@@ -58,8 +58,8 @@ import com.example.ui.navigation.DashboardRoute
 import com.example.ui.navigation.NamazRakatRoute
 import com.example.ui.navigation.OnboardingRoute
 import com.example.ui.navigation.PrayerScheduleSettingsRoute
-import com.example.quran.QuranPlaybackService
 import com.example.ui.navigation.PrayerTimesRoute
+import com.example.ui.navigation.QiblaRoute
 import com.example.ui.navigation.QuranRoute
 import com.example.ui.navigation.SchedulePreviewRoute
 import com.example.ui.navigation.SplashRoute
@@ -71,6 +71,7 @@ import com.example.ui.screens.NamazRakatScreen
 import com.example.ui.screens.OnboardingScreen
 import com.example.ui.screens.PrayerScheduleSettingsScreen
 import com.example.ui.screens.PrayerTimesScreen
+import com.example.ui.screens.QiblaScreen
 import com.example.ui.screens.QuranScreen
 import com.example.ui.screens.SchedulePreviewScreen
 import com.example.ui.screens.SplashScreen
@@ -109,8 +110,8 @@ fun MainShell(viewModel: MainViewModel) {
         }
     }
 
-    LaunchedEffect(state.routerActionFeedback) {
-        val msg = state.routerActionFeedback
+    LaunchedEffect(state.feedbackMessage) {
+        val msg = state.feedbackMessage
         if (!msg.isNullOrBlank()) {
             snackbarHostState.showSnackbar(msg)
             viewModel.clearFeedback()
@@ -123,7 +124,7 @@ fun MainShell(viewModel: MainViewModel) {
     val tabs = remember(strings) {
         listOf(
             TopTab(DashboardRoute, strings.navDashboard, Icons.Filled.Home, Icons.Outlined.Home, "nav_dashboard"),
-            TopTab(PrayerTimesRoute, strings.navPrayers, Icons.Filled.Mosque, Icons.Outlined.Mosque, "nav_prayers"),
+            TopTab(QiblaRoute, strings.navQibla, Icons.Filled.Explore, Icons.Outlined.Explore, "nav_qibla"),
             TopTab(QuranRoute, strings.navQuran, Icons.Filled.MenuBook, Icons.Outlined.MenuBook, "nav_quran"),
             TopTab(NamazRakatRoute, strings.navRakats, Icons.Filled.FormatListNumbered, Icons.Outlined.FormatListNumbered, "nav_rakats"),
             TopTab(AppSettingsRoute, strings.navSettings, Icons.Filled.Settings, Icons.Outlined.Settings, "nav_settings")
@@ -132,7 +133,7 @@ fun MainShell(viewModel: MainViewModel) {
 
     val showChrome = currentDest != null && (
         currentDest.hasRoute<DashboardRoute>() ||
-            currentDest.hasRoute<PrayerTimesRoute>() ||
+            currentDest.hasRoute<QiblaRoute>() ||
             currentDest.hasRoute<QuranRoute>() ||
             currentDest.hasRoute<NamazRakatRoute>() ||
             currentDest.hasRoute<AppSettingsRoute>()
@@ -208,7 +209,6 @@ fun MainShell(viewModel: MainViewModel) {
                         startDestination = SplashRoute,
                         modifier = Modifier.weight(1f)
                     ) {
-                        // 1. Splash Screen
                         composable<SplashRoute> {
                             SplashScreen(
                                 language = state.settings.language,
@@ -223,7 +223,6 @@ fun MainShell(viewModel: MainViewModel) {
                             )
                         }
 
-                        // 2. Onboarding
                         composable<OnboardingRoute> {
                             OnboardingScreen(
                                 language = state.settings.language,
@@ -237,15 +236,14 @@ fun MainShell(viewModel: MainViewModel) {
                             )
                         }
 
-                        // 3. Dashboard
                         composable<DashboardRoute> {
                             DashboardScreen(
                                 state = state,
                                 onToggleLanguage = {
-                                    val next = if (state.settings.language == AppLanguage.ENGLISH) {
-                                        AppLanguage.BENGALI
-                                    } else {
+                                    val next = if (state.settings.language == AppLanguage.BENGALI) {
                                         AppLanguage.ENGLISH
+                                    } else {
+                                        AppLanguage.BENGALI
                                     }
                                     viewModel.setLanguage(next)
                                 },
@@ -254,47 +252,55 @@ fun MainShell(viewModel: MainViewModel) {
                                 onOpenPrayerSchedule = { prayer ->
                                     navController.navigate(PrayerScheduleSettingsRoute(prayer.order))
                                 },
-                                onTogglePrayerEnabled = { schedule, enabled ->
-                                    viewModel.updatePrayerSchedule(schedule.copy(enabled = enabled))
-                                },
                                 onStopAdhan = viewModel::stopAdhan
                             )
                         }
 
-                        // 6. Prayer Times
+                        composable<QiblaRoute> {
+                            QiblaScreen(
+                                state = state,
+                                onSelectCity = viewModel::selectCity,
+                                onFetchGps = viewModel::fetchGpsLocation
+                            )
+                        }
+
                         composable<PrayerTimesRoute> {
                             PrayerTimesScreen(
                                 state = state,
+                                onBack = { navController.popBackStack() },
                                 onSelectCity = viewModel::selectCity,
                                 onFetchGps = viewModel::fetchGpsLocation,
-                                onChangeCalculationMethod = viewModel::setCalculationMethod,
-                                onChangeAsrMethod = viewModel::setAsrMethod,
                                 onRefreshTimes = viewModel::refreshPrayerTimes,
                                 onOpenSchedulePreview = { navController.navigate(SchedulePreviewRoute) },
                                 onOpenPrayerConfig = { prayer ->
                                     navController.navigate(PrayerScheduleSettingsRoute(prayer.order))
                                 },
-                                onEditPrayerTime = viewModel::setPrayerTimeOverride,
-                                onResetPrayerTime = viewModel::resetPrayerTimeToAuto,
-                                onToggleAdhan = viewModel::setAdhanEnabled,
-                                onTestFajrAdhan = viewModel::testFajrAdhan,
-                                onTestAdhan = { viewModel.testAdhan() },
-                                onStopAdhan = viewModel::stopAdhan
+                                onEditAdhanTime = viewModel::setPrayerTimeOverride,
+                                onResetAdhanTime = viewModel::resetPrayerTimeToAuto,
+                                onEditSalatTime = viewModel::setPrayerSalatTime,
+                                onResetSalatTime = viewModel::resetPrayerSalatTime,
+                                onEditFridayAdhan = viewModel::setFridayJumuahAdhan,
+                                onEditFridaySalat = viewModel::setFridayJumuahSalat,
+                                onResetFridayTimes = viewModel::resetFridayJumuahTimes
                             )
                         }
 
-                        // 7. Prayer Schedule Settings
                         composable<PrayerScheduleSettingsRoute> { backStackEntry ->
                             val args = backStackEntry.toRoute<PrayerScheduleSettingsRoute>()
                             PrayerScheduleSettingsScreen(
                                 state = state,
                                 initialPrayerOrder = args.prayerOrder,
                                 onBack = { navController.popBackStack() },
-                                onSaveSchedule = viewModel::updatePrayerSchedule
+                                onEditAdhanTime = viewModel::setPrayerTimeOverride,
+                                onResetAdhanTime = viewModel::resetPrayerTimeToAuto,
+                                onEditSalatTime = viewModel::setPrayerSalatTime,
+                                onResetSalatTime = viewModel::resetPrayerSalatTime,
+                                onEditFridayAdhan = viewModel::setFridayJumuahAdhan,
+                                onEditFridaySalat = viewModel::setFridayJumuahSalat,
+                                onResetFridayTimes = viewModel::resetFridayJumuahTimes
                             )
                         }
 
-                        // 8. Automation Settings
                         composable<AutomationSettingsRoute> {
                             AutomationSettingsScreen(
                                 state = state,
@@ -303,7 +309,6 @@ fun MainShell(viewModel: MainViewModel) {
                             )
                         }
 
-                        // 9. Quran Audio Player (30 Para & 114 Surah)
                         composable<QuranRoute> {
                             QuranScreen(
                                 language = state.settings.language,
@@ -345,12 +350,10 @@ fun MainShell(viewModel: MainViewModel) {
                             )
                         }
 
-                        // 10. Namaz Rakat Guide (replaces History tab)
                         composable<NamazRakatRoute> {
                             NamazRakatScreen(language = state.settings.language)
                         }
 
-                        // 11. Schedule Preview
                         composable<SchedulePreviewRoute> {
                             SchedulePreviewScreen(
                                 state = state,
@@ -359,10 +362,12 @@ fun MainShell(viewModel: MainViewModel) {
                             )
                         }
 
-                        // 12. App Settings
                         composable<AppSettingsRoute> {
                             AppSettingsScreen(
                                 state = state,
+                                onOpenPrayerTimeForm = { navController.navigate(PrayerTimesRoute) },
+                                onChangeCalculationMethod = viewModel::setCalculationMethod,
+                                onChangeAsrMethod = viewModel::setAsrMethod,
                                 onSetLanguage = viewModel::setLanguage,
                                 onSetTheme = viewModel::setTheme,
                                 onSetNotifications = viewModel::setNotificationsEnabled,
@@ -376,7 +381,6 @@ fun MainShell(viewModel: MainViewModel) {
                             )
                         }
 
-                        // 13. About Application
                         composable<AboutRoute> {
                             AboutScreen(
                                 state = state,

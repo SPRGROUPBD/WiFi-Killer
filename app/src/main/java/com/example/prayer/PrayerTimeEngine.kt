@@ -11,7 +11,7 @@ import com.example.data.db.CalculationMethodOption
 import com.example.data.db.DailyPrayerTimesEntity
 import com.example.data.db.PrayerName
 import com.example.data.db.PrayerScheduleEntity
-import com.example.data.db.WifiBand
+import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
@@ -31,13 +31,17 @@ data class CityPreset(
 data class ComputedPrayerWindow(
     val date: String,
     val prayerName: PrayerName,
+    /** Adhan time (epoch millis) — when Adhan audio plays automatically. */
     val prayerTimeMillis: Long,
+    /** Calculated astronomical time (epoch millis) before user override. */
     val autoPrayerTimeMillis: Long = prayerTimeMillis,
+    /** Salat / Jamaat congregation time (epoch millis). */
+    val salatTimeMillis: Long = prayerTimeMillis,
     val isManuallyEdited: Boolean = false,
-    val disconnectAtMillis: Long,
-    val reconnectAtMillis: Long,
-    val enabled: Boolean,
-    val bands: Set<WifiBand>
+    val isSalatManuallyEdited: Boolean = false,
+    val isFridayJumuah: Boolean = false,
+    /** Always true: daily prayer schedules remain active and cannot be turned off. */
+    val enabled: Boolean = true
 )
 
 class PrayerTimeEngine {
@@ -96,41 +100,83 @@ class PrayerTimeEngine {
     fun computeWindowsForDay(
         dailyTimes: DailyPrayerTimesEntity,
         schedules: List<PrayerScheduleEntity>,
-        timezoneId: String = "Asia/Dhaka"
+        timezoneId: String = "Asia/Dhaka",
+        timingPrefs: PrayerTimingPrefs = PrayerTimingPrefs()
     ): List<ComputedPrayerWindow> {
         val zone = runCatching { ZoneId.of(timezoneId) }.getOrElse { ZoneId.of("Asia/Dhaka") }
         val localDate = runCatching { LocalDate.parse(dailyTimes.date) }.getOrElse { LocalDate.now(zone) }
+        val isFriday = localDate.dayOfWeek == DayOfWeek.FRIDAY
         val scheduleMap = schedules.associateBy { it.prayerName }
+
         return PrayerName.entries.sortedBy { it.order }.map { prayer ->
             val schedule = scheduleMap[prayer] ?: PrayerScheduleEntity(
                 id = prayer.order,
                 prayerName = prayer
             )
             val autoTime = dailyTimes.timeFor(prayer)
-            val hasExactOverride = schedule.overrideHour != null && schedule.overrideMinute != null
-            val adjustedPrayerTime = if (hasExactOverride) {
-                val safeHour = schedule.overrideHour!!.coerceIn(0, 23)
-                val safeMinute = schedule.overrideMinute!!.coerceIn(0, 59)
-                ZonedDateTime.of(localDate, LocalTime.of(safeHour, safeMinute), zone)
-                    .toInstant()
-                    .toEpochMilli()
+            val isFridayJumuah = isFriday && prayer == PrayerName.DHUHR
+
+            val adhanTimeMillis: Long
+            val salatTimeMillis: Long
+            val isAdhanEdited: Boolean
+            val isSalatEdited: Boolean
+
+            if (isFridayJumuah) {
+                adhanTimeMillis = epochMillisFor(
+                    localDate,
+                    timingPrefs.fridayAdhanHour,
+                    timingPrefs.fridayAdhanMinute,
+                    zone
+                )
+                salatTimeMillis = epochMillisFor(
+                    localDate,
+                    timingPrefs.fridaySalatHour,
+                    timingPrefs.fridaySalatMinute,
+                    zone
+                )
+                isAdhanEdited = timingPrefs.fridayAdhanHour != PrayerTimingPrefs.DEFAULT_FRIDAY_ADHAN_HOUR ||
+                    timingPrefs.fridayAdhanMinute != PrayerTimingPrefs.DEFAULT_FRIDAY_ADHAN_MINUTE
+                isSalatEdited = timingPrefs.fridaySalatHour != PrayerTimingPrefs.DEFAULT_FRIDAY_SALAT_HOUR ||
+                    timingPrefs.fridaySalatMinute != PrayerTimingPrefs.DEFAULT_FRIDAY_SALAT_MINUTE
             } else {
-                autoTime + schedule.manualTimeAdjustment * 60_000L
+                val hasExactOverride = schedule.overrideHour != null && schedule.overrideMinute != null
+                adhanTimeMillis = if (hasExactOverride) {
+                    epochMillisFor(localDate, schedule.overrideHour!!, schedule.overrideMinute!!, zone)
+                } else {
+                    autoTime + schedule.manualTimeAdjustment * 60_000L
+                }
+                isAdhanEdited = hasExactOverride || schedule.manualTimeAdjustment != 0
+
+                val salatOverride = timingPrefs.salatOverrides[prayer]
+                if (salatOverride != null) {
+                    salatTimeMillis = epochMillisFor(localDate, salatOverride.hour, salatOverride.minute, zone)
+                    isSalatEdited = true
+                } else {
+                    salatTimeMillis = adhanTimeMillis + PrayerTimingPrefs.defaultSalatOffsetMinutes(prayer) * 60_000L
+                    isSalatEdited = false
+                }
             }
-            val disconnectAt = adjustedPrayerTime + schedule.disconnectOffset * 60_000L
-            val reconnectAt = disconnectAt + schedule.reconnectDuration.coerceAtLeast(1) * 60_000L
+
             ComputedPrayerWindow(
                 date = dailyTimes.date,
                 prayerName = prayer,
-                prayerTimeMillis = adjustedPrayerTime,
+                prayerTimeMillis = adhanTimeMillis,
                 autoPrayerTimeMillis = autoTime,
-                isManuallyEdited = hasExactOverride || schedule.manualTimeAdjustment != 0,
-                disconnectAtMillis = disconnectAt,
-                reconnectAtMillis = reconnectAt,
-                enabled = schedule.enabled,
-                bands = schedule.bandsSet()
+                salatTimeMillis = salatTimeMillis,
+                isManuallyEdited = isAdhanEdited,
+                isSalatManuallyEdited = isSalatEdited,
+                isFridayJumuah = isFridayJumuah,
+                enabled = true
             )
         }
+    }
+
+    private fun epochMillisFor(date: LocalDate, hour: Int, minute: Int, zone: ZoneId): Long {
+        return ZonedDateTime.of(
+            date,
+            LocalTime.of(hour.coerceIn(0, 23), minute.coerceIn(0, 59)),
+            zone
+        ).toInstant().toEpochMilli()
     }
 
     private fun buildCalculationParameters(
@@ -181,6 +227,11 @@ class PrayerTimeEngine {
             val zone = runCatching { ZoneId.of(timezoneId) }.getOrElse { ZoneId.of("Asia/Dhaka") }
             val formatter = DateTimeFormatter.ofPattern("hh:mm a")
             return Instant.ofEpochMilli(epochMillis).atZone(zone).format(formatter)
+        }
+
+        fun formatHourMinute(hour: Int, minute: Int): String {
+            val formatter = DateTimeFormatter.ofPattern("hh:mm a")
+            return LocalTime.of(hour.coerceIn(0, 23), minute.coerceIn(0, 59)).format(formatter)
         }
     }
 }

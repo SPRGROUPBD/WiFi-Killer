@@ -10,7 +10,6 @@ import androidx.work.OutOfQuotaPolicy
 import androidx.work.WorkManager
 import com.example.WiFiKillerApp
 import com.example.adhan.AdhanPlaybackService
-import com.example.data.db.PrayerName
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -20,7 +19,7 @@ class ScheduleAlarmReceiver : BroadcastReceiver() {
         val prayer = intent.getStringExtra(PrayerSchedulerManager.EXTRA_PRAYER) ?: return
         val action = intent.getStringExtra(PrayerSchedulerManager.EXTRA_ACTION) ?: return
         val dateStr = intent.getStringExtra(PrayerSchedulerManager.EXTRA_DATE).orEmpty()
-        val bands = intent.getStringExtra(PrayerSchedulerManager.EXTRA_BANDS).orEmpty()
+        val isJumuah = intent.getBooleanExtra(PrayerSchedulerManager.EXTRA_IS_JUMUAH, false)
         val eventKey = intent.getStringExtra(PrayerSchedulerManager.EXTRA_EVENT_KEY)
             ?: "${dateStr}_${prayer}_${action}"
 
@@ -36,30 +35,20 @@ class ScheduleAlarmReceiver : BroadcastReceiver() {
                             container.adhanPreferences.isEnabledNow()
                         ) {
                             val settings = repository.getSettings()
-                            val prayerEnum = runCatching { PrayerName.valueOf(prayer) }.getOrNull()
-                            val schedule = prayerEnum?.let { p ->
-                                repository.getSchedules().firstOrNull { it.prayerName == p }
-                            }
                             val now = System.currentTimeMillis()
                             val allowed = settings.masterAutomationEnabled &&
-                                settings.automationPausedUntil <= now &&
-                                (schedule?.enabled != false)
+                                settings.automationPausedUntil <= now
                             if (allowed) {
-                                AdhanPlaybackService.play(context.applicationContext, prayer, settings.language)
-                                repository.logEvent(
+                                AdhanPlaybackService.play(
+                                    context = context.applicationContext,
                                     prayerName = prayer,
+                                    language = settings.language
+                                )
+                                repository.logEvent(
+                                    prayerName = if (isJumuah) "JUMUAH" else prayer,
                                     action = "ADHAN_PLAY",
                                     routerStatus = AdhanPlaybackService.audioLabelForPrayer(prayer),
                                     executionStatus = "SUCCESS",
-                                    eventKey = eventKey
-                                )
-                            } else {
-                                repository.logEvent(
-                                    prayerName = prayer,
-                                    action = "ADHAN_PLAY",
-                                    routerStatus = "Skipped",
-                                    executionStatus = "SKIPPED",
-                                    errorMessage = "Automation paused or prayer disabled",
                                     eventKey = eventKey
                                 )
                             }
@@ -76,7 +65,7 @@ class ScheduleAlarmReceiver : BroadcastReceiver() {
             .putString(PrayerSchedulerManager.EXTRA_PRAYER, prayer)
             .putString(PrayerSchedulerManager.EXTRA_ACTION, action)
             .putString(PrayerSchedulerManager.EXTRA_DATE, dateStr)
-            .putString(PrayerSchedulerManager.EXTRA_BANDS, bands)
+            .putBoolean(PrayerSchedulerManager.EXTRA_IS_JUMUAH, isJumuah)
             .putString(PrayerSchedulerManager.EXTRA_EVENT_KEY, eventKey)
             .build()
 

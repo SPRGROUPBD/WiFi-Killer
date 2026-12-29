@@ -12,6 +12,9 @@ data object OnboardingRoute
 data object DashboardRoute
 
 @Serializable
+data object QiblaRoute
+
+@Serializable
 data object PrayerTimesRoute
 
 @Serializable
@@ -21,9 +24,6 @@ data class PrayerScheduleSettingsRoute(val prayerOrder: Int = 0)
 data object AutomationSettingsRoute
 
 @Serializable
-data object ManualControlRoute
-
-@Serializable
 data object QuranRoute
 
 @Serializable
@@ -31,9 +31,6 @@ data object NamazRakatRoute
 
 @Serializable
 data object SchedulePreviewRoute
-
-@Serializable
-data object EventHistoryRoute
 
 @Serializable
 data object AppSettingsRoute

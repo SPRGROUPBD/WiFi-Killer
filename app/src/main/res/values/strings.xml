@@ -1,14 +1,12 @@
 <resources>
     <string name="app_name">Dawat-e-Salah</string>
-    <string name="app_tagline">Pray on Time. Stay Focused.</string>
-    <string name="notification_channel_prayer_name">Prayer Time Alerts</string>
-    <string name="notification_channel_prayer_desc">Upcoming Salah reminders</string>
-    <string name="notification_channel_wifi_name">Router WiFi Control</string>
-    <string name="notification_channel_wifi_desc">Router WiFi disconnect and reconnect updates</string>
-    <string name="notification_channel_status_name">Router &amp; Schedule Status</string>
-    <string name="notification_channel_status_desc">Router connection, compatibility, and schedule sync alerts</string>
-    <string name="notification_channel_adhan_name">Adhan Audio Playback</string>
-    <string name="notification_channel_adhan_desc">Plays Adhan audio at prayer times with a Stop control</string>
-    <string name="notification_channel_quran_name">Quran Audio Playback</string>
-    <string name="notification_channel_quran_desc">Streams 30 Para Quran recitation with playback controls</string>
+    <string name="app_tagline">সময়মতো নামাজ পড়ুন। মনোযোগী থাকুন।</string>
+    <string name="notification_channel_prayer_name">নামাজের সময় সতর্কতা</string>
+    <string name="notification_channel_prayer_desc">আসন্ন নামাজ ও জুমুআর রিমাইন্ডার</string>
+    <string name="notification_channel_status_name">সময়সূচি আপডেট</string>
+    <string name="notification_channel_status_desc">দৈনিক নামাজের সময়সূচি রিফ্রেশ ও অবস্থা</string>
+    <string name="notification_channel_adhan_name">আযান অডিও</string>
+    <string name="notification_channel_adhan_desc">নামাজের সময়ে স্বয়ংক্রিয়ভাবে আযান বাজায়</string>
+    <string name="notification_channel_quran_name">কুরআন অডিও</string>
+    <string name="notification_channel_quran_desc">৩০ পারা ও ১১৪ সূরা কুরআন তিলাওয়াত প্লেয়ার</string>
 </resources>

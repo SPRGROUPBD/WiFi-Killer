@@ -42,7 +42,7 @@ class AdhanPlaybackService : Service() {
             ACTION_PLAY -> {
                 val prayerLabel = intent.getStringExtra(EXTRA_PRAYER_NAME).orEmpty().ifBlank { "Salah" }
                 val langName = intent.getStringExtra(EXTRA_LANGUAGE)
-                val lang = runCatching { AppLanguage.valueOf(langName.orEmpty()) }.getOrDefault(AppLanguage.ENGLISH)
+                val lang = runCatching { AppLanguage.valueOf(langName.orEmpty()) }.getOrDefault(AppLanguage.BENGALI)
                 startAdhanPlayback(prayerLabel, lang)
                 return START_NOT_STICKY
             }

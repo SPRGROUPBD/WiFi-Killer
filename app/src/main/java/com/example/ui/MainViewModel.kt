@@ -9,38 +9,29 @@ import com.example.adhan.AdhanPreferences
 import com.example.data.db.AppLanguage
 import com.example.data.db.AppSettingsEntity
 import com.example.data.db.AsrMethodOption
-import com.example.data.db.AutomationLogEntity
 import com.example.data.db.CalculationMethodOption
 import com.example.data.db.DailyPrayerTimesEntity
-import com.example.data.db.ExecutionMode
 import com.example.data.db.PrayerName
 import com.example.data.db.PrayerScheduleEntity
-import com.example.data.db.RouterConnectionStatus
-import com.example.data.db.RouterEntity
-import com.example.data.db.RouterIntegrationType
 import com.example.data.db.ThemePreference
 import com.example.data.db.WiFiKillerRepository
-import com.example.data.db.WifiBand
 import com.example.di.AppContainer
-import com.example.phone.PhoneWifiController
 import com.example.prayer.CityPreset
 import com.example.prayer.ComputedPrayerWindow
 import com.example.prayer.LocationService
 import com.example.prayer.PrayerTimeEngine
-import com.example.router.CompatibilityReport
-import com.example.router.DiscoveredNetworkInfo
-import com.example.router.NativeScheduleResult
-import com.example.router.NetworkDiscoveryService
-import com.example.router.RouterBrandProbeResult
-import com.example.router.RouterConfig
-import com.example.router.RouterManager
-import com.example.router.RouterRadioStatus
+import com.example.prayer.PrayerTimingPreferences
+import com.example.prayer.PrayerTimingPrefs
 import com.example.scheduler.PrayerSchedulerManager
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.time.LocalDate
@@ -48,84 +39,59 @@ import java.time.ZoneId
 
 data class MainUiState(
     val isReady: Boolean = false,
-    val settings: AppSettingsEntity = AppSettingsEntity(),
-    val router: RouterEntity? = null,
+    val settings: AppSettingsEntity = AppSettingsEntity(language = AppLanguage.BENGALI),
     val schedules: List<PrayerScheduleEntity> = emptyList(),
     val upcomingWeek: List<DailyPrayerTimesEntity> = emptyList(),
-    val logs: List<AutomationLogEntity> = emptyList(),
+    val timingPrefs: PrayerTimingPrefs = PrayerTimingPrefs(),
     val todayWindows: List<ComputedPrayerWindow> = emptyList(),
     val nextWindow: ComputedPrayerWindow? = null,
     val activeWindow: ComputedPrayerWindow? = null,
     val countdownMillis: Long = 0L,
-    val radioStatus: RouterRadioStatus? = null,
-    val networkInfo: DiscoveredNetworkInfo = DiscoveredNetworkInfo(false, null, null, null),
-    val isRouterBusy: Boolean = false,
-    val routerActionFeedback: String? = null,
-    val compatibilityReport: CompatibilityReport? = null,
-    val detectedRouterProbe: RouterBrandProbeResult? = null,
-    val nativeSyncResult: NativeScheduleResult? = null,
+    val feedbackMessage: String? = null,
     val isLocationBusy: Boolean = false,
-    val isKeystoreReady: Boolean = true,
     val canScheduleExactAlarms: Boolean = true,
-    val isPhoneWifiPaused: Boolean = false,
-    val isLegacyPhoneWifiSupported: Boolean = false,
     val isAdhanEnabled: Boolean = true,
     val isAdhanPlaying: Boolean = false,
     val activeAdhanPrayer: String? = null
 )
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class MainViewModel(
     private val appContext: Context,
     private val repository: WiFiKillerRepository,
     private val prayerEngine: PrayerTimeEngine,
     private val locationService: LocationService,
-    private val networkDiscovery: NetworkDiscoveryService,
-    private val routerManager: RouterManager,
-    private val phoneWifiController: PhoneWifiController,
     private val adhanPreferences: AdhanPreferences,
-    private val schedulerManager: PrayerSchedulerManager,
-    private val isKeystoreReady: Boolean
+    private val timingPreferences: PrayerTimingPreferences,
+    private val schedulerManager: PrayerSchedulerManager
 ) : ViewModel() {
 
     private val tickerNow = MutableStateFlow(System.currentTimeMillis())
-    private val radioStatusFlow = MutableStateFlow<RouterRadioStatus?>(null)
-    private val networkInfoFlow = MutableStateFlow(networkDiscovery.getCurrentWifiNetworkInfo())
-    private val routerBusyFlow = MutableStateFlow(false)
-    private val routerFeedbackFlow = MutableStateFlow<String?>(null)
-    private val compatibilityFlow = MutableStateFlow<CompatibilityReport?>(null)
-    private val routerProbeFlow = MutableStateFlow<RouterBrandProbeResult?>(null)
-    private val nativeSyncFlow = MutableStateFlow<NativeScheduleResult?>(null)
+    private val feedbackFlow = MutableStateFlow<String?>(null)
     private val locationBusyFlow = MutableStateFlow(false)
     private val startupFlow = MutableStateFlow(StartupState())
 
+    private val weekFlow = repository.appSettings
+        .map { it.timezoneId }
+        .distinctUntilChanged()
+        .flatMapLatest { tz -> repository.observeUpcomingPrayerWeek(tz) }
+
     private val baseDataFlow = combine(
         repository.appSettings,
-        repository.primaryRouter,
         repository.prayerSchedules,
-        repository.observeUpcomingPrayerWeek("Asia/Dhaka"),
-        repository.automationLogs
-    ) { settings, router, schedules, week, logs ->
-        BaseData(settings, router, schedules, week, logs)
+        weekFlow,
+        timingPreferences.state
+    ) { settings, schedules, week, timingPrefs ->
+        BaseData(settings, schedules, week, timingPrefs)
     }
 
     private val transientFlow = combine(
         tickerNow,
-        radioStatusFlow,
-        networkInfoFlow,
-        routerBusyFlow,
-        routerFeedbackFlow
-    ) { now, radio, net, busy, feedback ->
-        TransientData(now, radio, net, busy, feedback)
-    }
-
-    private val diagnosticsFlow = combine(
-        compatibilityFlow,
-        routerProbeFlow,
-        nativeSyncFlow,
+        feedbackFlow,
         locationBusyFlow,
         startupFlow
-    ) { compat, probe, sync, locBusy, startup ->
-        DiagnosticsData(compat, probe, sync, locBusy, startup)
+    ) { now, feedback, locBusy, startup ->
+        TransientData(now, feedback, locBusy, startup)
     }
 
     private val adhanFlow = combine(
@@ -139,69 +105,69 @@ class MainViewModel(
     val uiState: StateFlow<MainUiState> = combine(
         baseDataFlow,
         transientFlow,
-        diagnosticsFlow,
         adhanFlow
-    ) { base, tr, diag, adhan ->
+    ) { base, tr, adhan ->
         val todayStr = LocalDate.now(safeZone(base.settings.timezoneId)).toString()
         val todayTimes = base.week.firstOrNull { it.date == todayStr } ?: base.week.firstOrNull()
         val tomorrowTimes = base.week.firstOrNull { it.date > todayStr }
 
         val todayWindows = if (todayTimes != null) {
-            prayerEngine.computeWindowsForDay(todayTimes, base.schedules, base.settings.timezoneId)
+            prayerEngine.computeWindowsForDay(
+                dailyTimes = todayTimes,
+                schedules = base.schedules,
+                timezoneId = base.settings.timezoneId,
+                timingPrefs = base.timingPrefs
+            )
         } else {
             emptyList()
         }
         val tomorrowWindows = if (tomorrowTimes != null) {
-            prayerEngine.computeWindowsForDay(tomorrowTimes, base.schedules, base.settings.timezoneId)
+            prayerEngine.computeWindowsForDay(
+                dailyTimes = tomorrowTimes,
+                schedules = base.schedules,
+                timezoneId = base.settings.timezoneId,
+                timingPrefs = base.timingPrefs
+            )
         } else {
             emptyList()
         }
 
+        // Highlight active window between Adhan and Salat (or +2 min after Salat)
         val activeWindow = todayWindows.firstOrNull {
-            it.enabled && tr.now in it.disconnectAtMillis until it.reconnectAtMillis
+            val end = maxOf(it.salatTimeMillis, it.prayerTimeMillis + 15 * 60_000L)
+            tr.now in it.prayerTimeMillis until end
         }
 
         val nextWindow = (todayWindows + tomorrowWindows)
-            .filter { it.enabled && it.disconnectAtMillis > tr.now }
-            .minByOrNull { it.disconnectAtMillis }
+            .filter { it.prayerTimeMillis > tr.now }
+            .minByOrNull { it.prayerTimeMillis }
 
         val countdownMillis = when {
-            activeWindow != null -> (activeWindow.reconnectAtMillis - tr.now).coerceAtLeast(0L)
-            nextWindow != null -> (nextWindow.disconnectAtMillis - tr.now).coerceAtLeast(0L)
+            activeWindow != null && activeWindow.salatTimeMillis > tr.now ->
+                (activeWindow.salatTimeMillis - tr.now).coerceAtLeast(0L)
+            nextWindow != null -> (nextWindow.prayerTimeMillis - tr.now).coerceAtLeast(0L)
             else -> 0L
         }
-
-        val phonePaused = !phoneWifiController.isPhoneWifiConnected()
 
         val effectiveSettings = if (base.settings.onboardingCompleted) {
             base.settings
         } else {
-            base.settings.copy(onboardingCompleted = diag.startup.onboardingCompleted)
+            base.settings.copy(onboardingCompleted = tr.startup.onboardingCompleted)
         }
 
         MainUiState(
-            isReady = diag.startup.isReady,
+            isReady = tr.startup.isReady,
             settings = effectiveSettings,
-            router = base.router,
             schedules = base.schedules,
             upcomingWeek = base.week,
-            logs = base.logs,
+            timingPrefs = base.timingPrefs,
             todayWindows = todayWindows,
             nextWindow = nextWindow,
             activeWindow = activeWindow,
             countdownMillis = countdownMillis,
-            radioStatus = tr.radio,
-            networkInfo = tr.net,
-            isRouterBusy = tr.busy,
-            routerActionFeedback = tr.feedback,
-            compatibilityReport = diag.compat,
-            detectedRouterProbe = diag.probe,
-            nativeSyncResult = diag.sync,
-            isLocationBusy = diag.locBusy,
-            isKeystoreReady = isKeystoreReady,
+            feedbackMessage = tr.feedback,
+            isLocationBusy = tr.locBusy,
             canScheduleExactAlarms = schedulerManager.canScheduleExactAlarms(),
-            isPhoneWifiPaused = phonePaused,
-            isLegacyPhoneWifiSupported = phoneWifiController.isLegacyDirectWifiSupported(),
             isAdhanEnabled = adhan.enabled,
             isAdhanPlaying = adhan.playing,
             activeAdhanPrayer = adhan.activePrayer
@@ -221,10 +187,6 @@ class MainViewModel(
                 isReady = true,
                 onboardingCompleted = savedSettings.onboardingCompleted
             )
-            refreshNetworkInfo()
-            repository.getPrimaryRouter()?.let {
-                refreshRouterStatus()
-            }
         }
         viewModelScope.launch {
             while (true) {
@@ -235,15 +197,7 @@ class MainViewModel(
     }
 
     fun clearFeedback() {
-        routerFeedbackFlow.value = null
-    }
-
-    fun refreshNetworkInfo() {
-        networkInfoFlow.value = networkDiscovery.getCurrentWifiNetworkInfo()
-    }
-
-    fun openSystemWifiPanel() {
-        phoneWifiController.openSystemWifiPanel()
+        feedbackFlow.value = null
     }
 
     fun setAdhanEnabled(enabled: Boolean) {
@@ -253,10 +207,11 @@ class MainViewModel(
                 AdhanPlaybackService.stop(appContext)
             }
             schedulerManager.rescheduleAll()
-            routerFeedbackFlow.value = if (enabled) {
-                "Adhan audio enabled for all 5 prayers."
+            val isBn = repository.getSettings().language == AppLanguage.BENGALI
+            feedbackFlow.value = if (enabled) {
+                if (isBn) "৫ ওয়াক্তে অটো আযান চালু হয়েছে।" else "Adhan audio enabled for all 5 prayers."
             } else {
-                "Adhan audio turned off."
+                if (isBn) "আযান অডিও বন্ধ করা হয়েছে।" else "Adhan audio turned off."
             }
         }
     }
@@ -280,363 +235,17 @@ class MainViewModel(
             repository.updateSettings {
                 it.copy(
                     onboardingCompleted = true,
-                    preferredExecutionMode = ExecutionMode.PHONE_WIFI_CONTROL,
                     masterAutomationEnabled = true,
                     automationPausedUntil = 0L
                 )
             }
             schedulerManager.rescheduleAll()
-            routerFeedbackFlow.value = "Prayer times and Adhan alarms are ready."
-        }
-    }
-
-    fun enablePhoneAutoDisconnectMode() {
-        viewModelScope.launch {
-            repository.updateSettings {
-                it.copy(
-                    preferredExecutionMode = ExecutionMode.PHONE_WIFI_CONTROL,
-                    masterAutomationEnabled = true,
-                    automationPausedUntil = 0L
-                )
-            }
-            schedulerManager.rescheduleAll()
-            routerFeedbackFlow.value = if (phoneWifiController.isLegacyDirectWifiSupported()) {
-                "Automatic Wi-Fi toggle enabled for all prayer times."
+            val isBn = repository.getSettings().language == AppLanguage.BENGALI
+            feedbackFlow.value = if (isBn) {
+                "নামাজের সময়সূচি ও আযান অ্যালার্ম প্রস্তুত।"
             } else {
-                "Prayer Wi-Fi reminders enabled. Android 10+ opens the Wi-Fi panel for 1-tap toggling."
+                "Prayer times and Adhan alarms are ready."
             }
-        }
-    }
-
-    fun togglePhoneWifi(enabled: Boolean) {
-        viewModelScope.launch {
-            val res = phoneWifiController.setPhoneWifiEnabled(enabled, prayerLabel = "Manual")
-            if (res.requiresSystemPanel) {
-                phoneWifiController.openSystemWifiPanel()
-            }
-            repository.logEvent(
-                prayerName = "MANUAL",
-                action = if (enabled) "PHONE_WIFI_ON" else "PHONE_WIFI_OFF",
-                routerStatus = res.methodUsed,
-                executionStatus = if (res.success) "SUCCESS" else if (res.requiresSystemPanel) "INFO" else "FAILED",
-                errorMessage = if (res.success) null else res.message
-            )
-            routerFeedbackFlow.value = res.message
-        }
-    }
-
-    fun probeRouterBrand(routerIp: String, port: Int, useHttps: Boolean) {
-        viewModelScope.launch {
-            routerBusyFlow.value = true
-            try {
-                val net = networkDiscovery.getCurrentWifiNetworkInfo()
-                networkInfoFlow.value = net
-                val targetIp = routerIp.trim().ifBlank { net.gatewayIp ?: "192.168.0.1" }
-                val probe = routerManager.detectRouterBrand(targetIp, port, useHttps)
-                routerProbeFlow.value = probe
-                routerFeedbackFlow.value = probe.detail
-            } finally {
-                routerBusyFlow.value = false
-            }
-        }
-    }
-
-    fun completeOnboarding() {
-        viewModelScope.launch {
-            repository.updateSettings { it.copy(onboardingCompleted = true) }
-        }
-    }
-
-    fun testAndSaveRouter(
-        routerName: String,
-        routerIp: String,
-        port: Int,
-        useHttps: Boolean,
-        username: String,
-        password: String,
-        integrationType: RouterIntegrationType,
-        customOffEndpoint: String,
-        customOnEndpoint: String,
-        remoteManagementEnabled: Boolean = false,
-        remoteHost: String = "",
-        remotePort: Int = 8888,
-        remoteUseHttps: Boolean = false
-    ) {
-        viewModelScope.launch {
-            routerBusyFlow.value = true
-            routerFeedbackFlow.value = null
-            try {
-                val existing = repository.getPrimaryRouter()
-                val effectivePassword = if (password.isNotEmpty()) {
-                    password
-                } else {
-                    existing?.let { repository.decryptRouterPassword(it) }.orEmpty()
-                }
-                val cleanRemoteHost = remoteHost.trim()
-                val cleanRemotePort = remotePort.takeIf { it in 1..65535 } ?: if (remoteUseHttps) 443 else 8888
-                val lanConfig = RouterConfig(
-                    id = existing?.id ?: 0,
-                    routerName = routerName.ifBlank { "Home Router" },
-                    routerIp = routerIp.trim(),
-                    port = port,
-                    useHttps = useHttps,
-                    username = username.trim(),
-                    password = effectivePassword,
-                    integrationType = integrationType,
-                    customOffEndpoint = customOffEndpoint.trim(),
-                    customOnEndpoint = customOnEndpoint.trim(),
-                    allowRemoteManagement = false
-                )
-                var result = routerManager.testConnection(lanConfig)
-                var viaRemote = false
-                if (result.status != RouterConnectionStatus.CONNECTED &&
-                    remoteManagementEnabled &&
-                    cleanRemoteHost.isNotEmpty()
-                ) {
-                    val remoteConfig = lanConfig.copy(
-                        routerIp = cleanRemoteHost,
-                        port = cleanRemotePort,
-                        useHttps = remoteUseHttps,
-                        allowRemoteManagement = true
-                    )
-                    val remoteResult = routerManager.testConnection(remoteConfig)
-                    if (remoteResult.status == RouterConnectionStatus.CONNECTED ||
-                        result.status == RouterConnectionStatus.UNREACHABLE
-                    ) {
-                        result = remoteResult
-                        viaRemote = true
-                    }
-                }
-                radioStatusFlow.value = result.radioStatus
-
-                val saved = repository.saveRouter(
-                    existingId = existing?.id ?: 0,
-                    routerName = routerName.ifBlank { result.model.ifBlank { "Home Router" } },
-                    routerModel = result.model.ifBlank { "Unknown Model" },
-                    routerIP = routerIp.trim(),
-                    port = port,
-                    useHttps = useHttps,
-                    username = username.trim(),
-                    rawPassword = effectivePassword,
-                    integrationType = integrationType,
-                    connectionStatus = result.status,
-                    supportsNativeScheduling = result.supportsNativeScheduling,
-                    nativeSchedulingActive = existing?.nativeSchedulingActive ?: false,
-                    customOffEndpoint = customOffEndpoint.trim(),
-                    customOnEndpoint = customOnEndpoint.trim(),
-                    remoteManagementEnabled = remoteManagementEnabled,
-                    remoteHost = cleanRemoteHost,
-                    remotePort = cleanRemotePort,
-                    remoteUseHttps = remoteUseHttps
-                )
-                val finalMessage = if (viaRemote) {
-                    "Remote Web-based Management: ${result.message}"
-                } else {
-                    result.message
-                }
-                repository.logEvent(
-                    prayerName = "SYSTEM",
-                    action = if (viaRemote) "ROUTER_TEST_AND_SAVE_REMOTE" else "ROUTER_TEST_AND_SAVE",
-                    routerStatus = "${if (viaRemote) cleanRemoteHost else saved.routerIP} (${result.status.name})",
-                    executionStatus = if (result.status == RouterConnectionStatus.CONNECTED) "SUCCESS" else "INFO",
-                    errorMessage = if (result.status == RouterConnectionStatus.CONNECTED) null else finalMessage
-                )
-                routerFeedbackFlow.value = finalMessage
-            } finally {
-                routerBusyFlow.value = false
-            }
-        }
-    }
-
-    fun testRemoteConnection(
-        remoteHost: String,
-        remotePort: Int,
-        remoteUseHttps: Boolean,
-        username: String,
-        password: String,
-        integrationType: RouterIntegrationType,
-        customOffEndpoint: String,
-        customOnEndpoint: String
-    ) {
-        viewModelScope.launch {
-            routerBusyFlow.value = true
-            routerFeedbackFlow.value = null
-            try {
-                val existing = repository.getPrimaryRouter()
-                val effectivePassword = if (password.isNotEmpty()) {
-                    password
-                } else {
-                    existing?.let { repository.decryptRouterPassword(it) }.orEmpty()
-                }
-                val cleanHost = remoteHost.trim()
-                val cleanPort = remotePort.takeIf { it in 1..65535 } ?: if (remoteUseHttps) 443 else 8888
-                val remoteConfig = RouterConfig(
-                    id = existing?.id ?: 0,
-                    routerName = existing?.routerName ?: "Remote Router",
-                    routerIp = cleanHost,
-                    port = cleanPort,
-                    useHttps = remoteUseHttps,
-                    username = username.trim(),
-                    password = effectivePassword,
-                    integrationType = integrationType,
-                    customOffEndpoint = customOffEndpoint.trim(),
-                    customOnEndpoint = customOnEndpoint.trim(),
-                    allowRemoteManagement = true
-                )
-                val result = routerManager.testConnection(remoteConfig)
-                if (result.radioStatus != null) {
-                    radioStatusFlow.value = result.radioStatus
-                }
-                routerFeedbackFlow.value = "Remote Web ($cleanHost:$cleanPort): ${result.message}"
-            } finally {
-                routerBusyFlow.value = false
-            }
-        }
-    }
-
-    fun refreshRouterStatus() {
-        viewModelScope.launch {
-            val router = repository.getPrimaryRouter() ?: return@launch
-            routerBusyFlow.value = true
-            try {
-                refreshNetworkInfo()
-                val status = routerManager.getStatus(router)
-                radioStatusFlow.value = status
-                val connStatus = when {
-                    status.authenticated -> RouterConnectionStatus.CONNECTED
-                    status.reachable -> RouterConnectionStatus.AUTH_FAILED
-                    else -> RouterConnectionStatus.UNREACHABLE
-                }
-                repository.updateRouterConnectionStatus(router.id, connStatus)
-                routerFeedbackFlow.value = status.errorMessage ?: "Router status updated (${status.routerModel})"
-            } finally {
-                routerBusyFlow.value = false
-            }
-        }
-    }
-
-    fun runCompatibilityCheck(
-        routerIp: String,
-        port: Int,
-        useHttps: Boolean,
-        username: String,
-        password: String,
-        integrationType: RouterIntegrationType,
-        customOffEndpoint: String,
-        customOnEndpoint: String
-    ) {
-        viewModelScope.launch {
-            routerBusyFlow.value = true
-            try {
-                val existing = repository.getPrimaryRouter()
-                val effectivePassword = if (password.isNotEmpty()) {
-                    password
-                } else {
-                    existing?.let { repository.decryptRouterPassword(it) }.orEmpty()
-                }
-                val config = RouterConfig(
-                    routerName = existing?.routerName ?: "Router Probe",
-                    routerIp = routerIp.trim(),
-                    port = port,
-                    useHttps = useHttps,
-                    username = username.trim(),
-                    password = effectivePassword,
-                    integrationType = integrationType,
-                    customOffEndpoint = customOffEndpoint.trim(),
-                    customOnEndpoint = customOnEndpoint.trim()
-                )
-                compatibilityFlow.value = routerManager.checkCompatibility(config)
-            } finally {
-                routerBusyFlow.value = false
-            }
-        }
-    }
-
-    fun toggleManualWifi(enabled: Boolean, bands: Set<WifiBand>) {
-        viewModelScope.launch {
-            val router = repository.getPrimaryRouter()
-            if (router == null) {
-                routerFeedbackFlow.value = "Please configure your router first in Router Setup."
-                return@launch
-            }
-            routerBusyFlow.value = true
-            try {
-                val res = routerManager.setWifiEnabled(router, enabled, bands)
-                repository.updateRouterConnectionStatus(
-                    router.id,
-                    when {
-                        res.success -> RouterConnectionStatus.CONNECTED
-                        res.unsupportedReason != null -> RouterConnectionStatus.UNSUPPORTED
-                        else -> RouterConnectionStatus.UNREACHABLE
-                    }
-                )
-                repository.logEvent(
-                    prayerName = "MANUAL",
-                    action = if (enabled) "MANUAL_WIFI_ON" else "MANUAL_WIFI_OFF",
-                    routerStatus = res.routerStatusSummary,
-                    executionStatus = if (res.success) "SUCCESS" else "FAILED",
-                    errorMessage = res.errorMessage
-                )
-                if (res.success) {
-                    radioStatusFlow.value = routerManager.getStatus(router)
-                }
-                routerFeedbackFlow.value = res.errorMessage ?: res.routerStatusSummary
-            } finally {
-                routerBusyFlow.value = false
-            }
-        }
-    }
-
-    fun pauseAutomation(durationMinutes: Long?) {
-        viewModelScope.launch {
-            val current = repository.getSettings()
-            val until = if (durationMinutes == null) {
-                Long.MAX_VALUE
-            } else {
-                System.currentTimeMillis() + durationMinutes * 60_000L
-            }
-            repository.updateSettings {
-                it.copy(
-                    previousMasterAutomationEnabled = current.masterAutomationEnabled,
-                    automationPausedUntil = until
-                )
-            }
-            repository.logEvent("MANUAL", "PAUSE_AUTOMATION", "Paused", "INFO")
-            routerFeedbackFlow.value = "Automation paused."
-        }
-    }
-
-    fun resumeAutomation() {
-        viewModelScope.launch {
-            repository.updateSettings {
-                it.copy(masterAutomationEnabled = true, automationPausedUntil = 0L)
-            }
-            schedulerManager.rescheduleAll()
-            repository.logEvent("MANUAL", "RESUME_AUTOMATION", "Active", "INFO")
-            routerFeedbackFlow.value = "Automation resumed."
-        }
-    }
-
-    fun restorePreviousAutomation() {
-        viewModelScope.launch {
-            val current = repository.getSettings()
-            repository.updateSettings {
-                it.copy(
-                    masterAutomationEnabled = current.previousMasterAutomationEnabled,
-                    automationPausedUntil = 0L
-                )
-            }
-            schedulerManager.rescheduleAll()
-            repository.logEvent("MANUAL", "RESTORE_AUTOMATION", "Restored", "INFO")
-            routerFeedbackFlow.value = "Previous automation settings restored."
-        }
-    }
-
-    fun updatePrayerSchedule(updated: PrayerScheduleEntity) {
-        viewModelScope.launch {
-            repository.updatePrayerSchedule(updated)
-            schedulerManager.rescheduleAll()
-            routerFeedbackFlow.value = "${updated.prayerName.name} schedule saved."
         }
     }
 
@@ -644,14 +253,13 @@ class MainViewModel(
         viewModelScope.launch {
             repository.savePrayerTimeOverride(prayerName, hour, minute)
             schedulerManager.rescheduleAll()
-            val formatted = String.format("%02d:%02d", hour.coerceIn(0, 23), minute.coerceIn(0, 59))
-            repository.logEvent(
-                prayerName = prayerName.name,
-                action = "MANUAL_TIME_EDIT",
-                routerStatus = "Time set to $formatted",
-                executionStatus = "INFO"
-            )
-            routerFeedbackFlow.value = "${prayerName.name} time updated to $formatted."
+            val formatted = PrayerTimeEngine.formatHourMinute(hour, minute)
+            val isBn = repository.getSettings().language == AppLanguage.BENGALI
+            feedbackFlow.value = if (isBn) {
+                "আযানের সময় সংরক্ষণ হয়েছে: $formatted"
+            } else {
+                "Adhan time saved: $formatted"
+            }
         }
     }
 
@@ -659,13 +267,77 @@ class MainViewModel(
         viewModelScope.launch {
             repository.resetPrayerTimeToAuto(prayerName)
             schedulerManager.rescheduleAll()
-            repository.logEvent(
-                prayerName = prayerName.name,
-                action = "RESET_AUTO_TIME",
-                routerStatus = "Restored astronomical time",
-                executionStatus = "INFO"
-            )
-            routerFeedbackFlow.value = "${prayerName.name} reset to automatic time."
+            val isBn = repository.getSettings().language == AppLanguage.BENGALI
+            feedbackFlow.value = if (isBn) {
+                "আযানের সময় অটো হিসাবে ফিরিয়ে আনা হয়েছে।"
+            } else {
+                "Adhan time reset to automatic calculation."
+            }
+        }
+    }
+
+    fun setPrayerSalatTime(prayerName: PrayerName, hour: Int, minute: Int) {
+        viewModelScope.launch {
+            timingPreferences.setSalatTime(prayerName, hour, minute)
+            val formatted = PrayerTimeEngine.formatHourMinute(hour, minute)
+            val isBn = repository.getSettings().language == AppLanguage.BENGALI
+            feedbackFlow.value = if (isBn) {
+                "সালাতের সময় সংরক্ষণ হয়েছে: $formatted"
+            } else {
+                "Salat time saved: $formatted"
+            }
+        }
+    }
+
+    fun resetPrayerSalatTime(prayerName: PrayerName) {
+        viewModelScope.launch {
+            timingPreferences.resetSalatTime(prayerName)
+            val isBn = repository.getSettings().language == AppLanguage.BENGALI
+            feedbackFlow.value = if (isBn) {
+                "সালাতের সময় অটো হিসাবে ফিরিয়ে আনা হয়েছে।"
+            } else {
+                "Salat time reset to automatic offset."
+            }
+        }
+    }
+
+    fun setFridayJumuahAdhan(hour: Int, minute: Int) {
+        viewModelScope.launch {
+            timingPreferences.setFridayJumuahAdhan(hour, minute)
+            schedulerManager.rescheduleAll()
+            val formatted = PrayerTimeEngine.formatHourMinute(hour, minute)
+            val isBn = repository.getSettings().language == AppLanguage.BENGALI
+            feedbackFlow.value = if (isBn) {
+                "শুক্রবার জুমুআ আযানের সময়: $formatted"
+            } else {
+                "Friday Jumu'ah Adhan set to $formatted"
+            }
+        }
+    }
+
+    fun setFridayJumuahSalat(hour: Int, minute: Int) {
+        viewModelScope.launch {
+            timingPreferences.setFridayJumuahSalat(hour, minute)
+            val formatted = PrayerTimeEngine.formatHourMinute(hour, minute)
+            val isBn = repository.getSettings().language == AppLanguage.BENGALI
+            feedbackFlow.value = if (isBn) {
+                "শুক্রবার জুমুআ সালাতের সময়: $formatted"
+            } else {
+                "Friday Jumu'ah Salat set to $formatted"
+            }
+        }
+    }
+
+    fun resetFridayJumuahTimes() {
+        viewModelScope.launch {
+            timingPreferences.resetFridayJumuahTimes()
+            schedulerManager.rescheduleAll()
+            val isBn = repository.getSettings().language == AppLanguage.BENGALI
+            feedbackFlow.value = if (isBn) {
+                "জুমুআর সময় ডিফল্ট (১২:৩০ PM / ০১:১৫ PM) এ ফিরিয়ে আনা হয়েছে।"
+            } else {
+                "Friday Jumu'ah reset to default (12:30 PM / 01:15 PM)."
+            }
         }
     }
 
@@ -673,7 +345,12 @@ class MainViewModel(
         viewModelScope.launch {
             repository.refreshSevenDayPrayerTimes()
             schedulerManager.rescheduleAll()
-            routerFeedbackFlow.value = "7-day prayer schedule refreshed."
+            val isBn = repository.getSettings().language == AppLanguage.BENGALI
+            feedbackFlow.value = if (isBn) {
+                "৭ দিনের নামাজের সময়সূচি রিফ্রেশ হয়েছে।"
+            } else {
+                "7-day prayer schedule refreshed."
+            }
         }
     }
 
@@ -689,7 +366,8 @@ class MainViewModel(
             }
             repository.refreshSevenDayPrayerTimes(updated)
             schedulerManager.rescheduleAll()
-            routerFeedbackFlow.value = "Location set to ${city.name}"
+            val isBn = updated.language == AppLanguage.BENGALI
+            feedbackFlow.value = if (isBn) "অবস্থান: ${city.bnName}" else "Location set to ${city.name}"
         }
     }
 
@@ -709,9 +387,14 @@ class MainViewModel(
                     }
                     repository.refreshSevenDayPrayerTimes(updated)
                     schedulerManager.rescheduleAll()
-                    routerFeedbackFlow.value = "GPS location updated: ${loc.label}"
+                    val isBn = updated.language == AppLanguage.BENGALI
+                    feedbackFlow.value = if (isBn) {
+                        "GPS অবস্থান আপডেট হয়েছে: ${loc.label}"
+                    } else {
+                        "GPS location updated: ${loc.label}"
+                    }
                 }.onFailure { err ->
-                    routerFeedbackFlow.value = err.message ?: "Unable to fetch GPS location."
+                    feedbackFlow.value = err.message ?: "Unable to fetch GPS location."
                 }
             } finally {
                 locationBusyFlow.value = false
@@ -748,27 +431,6 @@ class MainViewModel(
         }
     }
 
-    fun setExecutionMode(mode: ExecutionMode) {
-        viewModelScope.launch {
-            repository.updateSettings { it.copy(preferredExecutionMode = mode) }
-            schedulerManager.rescheduleAll()
-        }
-    }
-
-    fun syncNativeScheduleToRouter() {
-        viewModelScope.launch {
-            routerBusyFlow.value = true
-            try {
-                val res = schedulerManager.syncNativeScheduleToRouter()
-                nativeSyncFlow.value = res
-                schedulerManager.rescheduleAll()
-                routerFeedbackFlow.value = res.message
-            } finally {
-                routerBusyFlow.value = false
-            }
-        }
-    }
-
     fun setLanguage(lang: AppLanguage) {
         viewModelScope.launch {
             repository.updateSettings { it.copy(language = lang) }
@@ -794,37 +456,14 @@ class MainViewModel(
         }
     }
 
-    fun clearLogs() {
-        viewModelScope.launch {
-            repository.clearLogs()
-        }
-    }
-
-    fun deleteRouterCredentials() {
-        viewModelScope.launch {
-            repository.deleteRouterCredentials()
-            radioStatusFlow.value = null
-            routerFeedbackFlow.value = "Stored router credentials removed."
-        }
-    }
-
     private fun safeZone(timezoneId: String): ZoneId =
         runCatching { ZoneId.of(timezoneId) }.getOrElse { ZoneId.of("Asia/Dhaka") }
 
     private data class BaseData(
         val settings: AppSettingsEntity,
-        val router: RouterEntity?,
         val schedules: List<PrayerScheduleEntity>,
         val week: List<DailyPrayerTimesEntity>,
-        val logs: List<AutomationLogEntity>
-    )
-
-    private data class TransientData(
-        val now: Long,
-        val radio: RouterRadioStatus?,
-        val net: DiscoveredNetworkInfo,
-        val busy: Boolean,
-        val feedback: String?
+        val timingPrefs: PrayerTimingPrefs
     )
 
     private data class StartupState(
@@ -832,10 +471,9 @@ class MainViewModel(
         val onboardingCompleted: Boolean = false
     )
 
-    private data class DiagnosticsData(
-        val compat: CompatibilityReport?,
-        val probe: RouterBrandProbeResult?,
-        val sync: NativeScheduleResult?,
+    private data class TransientData(
+        val now: Long,
+        val feedback: String?,
         val locBusy: Boolean,
         val startup: StartupState
     )
@@ -854,12 +492,9 @@ class MainViewModel(
                 repository = container.repository,
                 prayerEngine = container.prayerEngine,
                 locationService = container.locationService,
-                networkDiscovery = container.networkDiscovery,
-                routerManager = container.routerManager,
-                phoneWifiController = container.phoneWifiController,
                 adhanPreferences = container.adhanPreferences,
-                schedulerManager = container.schedulerManager,
-                isKeystoreReady = container.cipher.isHardwareBackedOrKeystoreReady()
+                timingPreferences = container.timingPreferences,
+                schedulerManager = container.schedulerManager
             ) as T
         }
     }

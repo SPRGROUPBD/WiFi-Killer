@@ -206,17 +206,24 @@ fun OnboardingScreen(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(
-                    onClick = { onSelectLanguage(AppLanguage.ENGLISH) },
-                    modifier = Modifier.testTag("onboarding_lang_en")
-                ) {
-                    Text("English")
-                }
-                OutlinedButton(
-                    onClick = { onSelectLanguage(AppLanguage.BENGALI) },
-                    modifier = Modifier.testTag("onboarding_lang_bn")
-                ) {
-                    Text("বাংলা")
+                if (isBn) {
+                    Button(
+                        onClick = { onSelectLanguage(AppLanguage.BENGALI) },
+                        modifier = Modifier.testTag("onboarding_lang_bn")
+                    ) { Text("বাংলা") }
+                    OutlinedButton(
+                        onClick = { onSelectLanguage(AppLanguage.ENGLISH) },
+                        modifier = Modifier.testTag("onboarding_lang_en")
+                    ) { Text("English") }
+                } else {
+                    OutlinedButton(
+                        onClick = { onSelectLanguage(AppLanguage.BENGALI) },
+                        modifier = Modifier.testTag("onboarding_lang_bn")
+                    ) { Text("বাংলা") }
+                    Button(
+                        onClick = { onSelectLanguage(AppLanguage.ENGLISH) },
+                        modifier = Modifier.testTag("onboarding_lang_en")
+                    ) { Text("English") }
                 }
             }
             TextButton(

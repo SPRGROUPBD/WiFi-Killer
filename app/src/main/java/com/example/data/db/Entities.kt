@@ -149,7 +149,7 @@ data class AutomationLogEntity(
 @Entity(tableName = "app_settings")
 data class AppSettingsEntity(
     @PrimaryKey val id: Int = 1,
-    val language: AppLanguage = AppLanguage.ENGLISH,
+    val language: AppLanguage = AppLanguage.BENGALI,
     val locationName: String = "Kushtia, Bangladesh",
     val latitude: Double = 23.9013,
     val longitude: Double = 89.1204,

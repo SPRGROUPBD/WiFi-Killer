@@ -19,42 +19,34 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.material.icons.filled.Mosque
 import androidx.compose.material.icons.filled.MyLocation
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.RestartAlt
-import androidx.compose.material.icons.filled.StopCircle
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExposedDropdownMenuBox
-import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimePicker
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -62,57 +54,74 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.data.db.AppLanguage
-import com.example.data.db.AsrMethodOption
-import com.example.data.db.CalculationMethodOption
 import com.example.data.db.PrayerName
-import com.example.data.db.PrayerScheduleEntity
-import com.example.data.db.WifiBand
 import com.example.i18n.AppStrings
 import com.example.i18n.UiText
 import com.example.prayer.CityPreset
-import com.example.prayer.ComputedPrayerWindow
 import com.example.prayer.PrayerTimeEngine
+import com.example.prayer.PrayerTimingPrefs
 import com.example.ui.MainUiState
 import com.example.ui.components.SectionCard
 import com.example.ui.components.StatusPill
 import com.example.ui.components.WiFiKillerTopBar
 import com.example.ui.theme.JetBrainsMono
+import java.time.DayOfWeek
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
 
+private enum class TimeEditTarget {
+    ADHAN,
+    SALAT,
+    FRIDAY_ADHAN,
+    FRIDAY_SALAT
+}
+
+private data class ActiveTimeDialog(
+    val title: String,
+    val subtitle: String,
+    val initialHour: Int,
+    val initialMinute: Int,
+    val canReset: Boolean,
+    val target: TimeEditTarget,
+    val prayerName: PrayerName? = null
+)
+
 /**
- * Screen 6: Prayer Times
+ * Prayer Time Settings Form — opened from Settings tab.
+ * Lets users configure Fajr, Dhuhr, Asr, Maghrib, Isha, and Friday Jumu'ah times
+ * (both Adhan and Salat), plus location and 7-day preview.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PrayerTimesScreen(
     state: MainUiState,
+    onBack: () -> Unit,
     onSelectCity: (CityPreset) -> Unit,
     onFetchGps: () -> Unit,
-    onChangeCalculationMethod: (CalculationMethodOption) -> Unit,
-    onChangeAsrMethod: (AsrMethodOption) -> Unit,
     onRefreshTimes: () -> Unit,
     onOpenSchedulePreview: () -> Unit,
     onOpenPrayerConfig: (PrayerName) -> Unit,
-    onEditPrayerTime: (PrayerName, Int, Int) -> Unit,
-    onResetPrayerTime: (PrayerName) -> Unit,
-    onToggleAdhan: (Boolean) -> Unit,
-    onTestFajrAdhan: () -> Unit,
-    onTestAdhan: () -> Unit,
-    onStopAdhan: () -> Unit
+    onEditAdhanTime: (PrayerName, Int, Int) -> Unit,
+    onResetAdhanTime: (PrayerName) -> Unit,
+    onEditSalatTime: (PrayerName, Int, Int) -> Unit,
+    onResetSalatTime: (PrayerName) -> Unit,
+    onEditFridayAdhan: (Int, Int) -> Unit,
+    onEditFridaySalat: (Int, Int) -> Unit,
+    onResetFridayTimes: () -> Unit
 ) {
     val lang = state.settings.language
     val strings = UiText.of(lang)
     val isBn = lang == AppLanguage.BENGALI
+    val zone = remember(state.settings.timezoneId) {
+        runCatching { ZoneId.of(state.settings.timezoneId) }.getOrElse { ZoneId.of("Asia/Dhaka") }
+    }
 
     var showCityPicker by remember { mutableStateOf(false) }
     var citySearch by remember { mutableStateOf("") }
-    var calcExpanded by remember { mutableStateOf(false) }
-    var asrExpanded by remember { mutableStateOf(false) }
-    var editingWindow by remember { mutableStateOf<ComputedPrayerWindow?>(null) }
+    var activeDialog by remember { mutableStateOf<ActiveTimeDialog?>(null) }
 
     val locationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -120,337 +129,268 @@ fun PrayerTimesScreen(
         if (granted) onFetchGps()
     }
 
-    val todayTimes = state.upcomingWeek.firstOrNull()
+    val fridayPrefs = state.timingPrefs
+    val fridayCustomized =
+        fridayPrefs.fridayAdhanHour != PrayerTimingPrefs.DEFAULT_FRIDAY_ADHAN_HOUR ||
+            fridayPrefs.fridayAdhanMinute != PrayerTimingPrefs.DEFAULT_FRIDAY_ADHAN_MINUTE ||
+            fridayPrefs.fridaySalatHour != PrayerTimingPrefs.DEFAULT_FRIDAY_SALAT_HOUR ||
+            fridayPrefs.fridaySalatMinute != PrayerTimingPrefs.DEFAULT_FRIDAY_SALAT_MINUTE
 
-    LazyColumn(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(horizontal = 16.dp),
-        contentPadding = PaddingValues(top = 12.dp, bottom = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
-        item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(strings.prayerTimesTitle, style = MaterialTheme.typography.headlineSmall)
-                OutlinedButton(
-                    onClick = onOpenSchedulePreview,
-                    modifier = Modifier.testTag("prayers_preview_button")
-                ) {
-                    Icon(Icons.Default.CalendarMonth, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text(strings.sevenDayPreview)
-                }
-            }
-        }
-
-        if (state.isLocationBusy) {
-            item { LinearProgressIndicator(modifier = Modifier.fillMaxWidth()) }
-        }
-
-        // Location Card (Default Kushtia, Bangladesh)
-        item {
-            SectionCard {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = Icons.Default.LocationOn,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Column {
-                            Text(
-                                text = state.settings.locationName,
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text(
-                                text = "${String.format("%.4f", state.settings.latitude)}, ${String.format("%.4f", state.settings.longitude)} • ${state.settings.timezoneId}",
-                                style = MaterialTheme.typography.bodyMedium.copy(fontFamily = JetBrainsMono),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    Scaffold(
+        topBar = {
+            WiFiKillerTopBar(
+                title = strings.prayerTimesTitle,
+                onBack = onBack,
+                actions = {
+                    TextButton(
+                        onClick = onOpenSchedulePreview,
+                        modifier = Modifier.testTag("prayers_preview_button")
                     ) {
-                        Button(
-                            onClick = {
-                                locationPermissionLauncher.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
-                            },
-                            enabled = !state.isLocationBusy,
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(48.dp)
-                                .testTag("prayers_gps_button")
-                        ) {
-                            Icon(Icons.Default.MyLocation, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text(strings.useGpsLocation)
-                        }
-                        OutlinedButton(
-                            onClick = { showCityPicker = true },
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(48.dp)
-                                .testTag("prayers_city_picker_button")
-                        ) {
-                            Text(strings.selectCity)
-                        }
+                        Icon(Icons.Default.CalendarMonth, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text(if (isBn) "৭ দিন" else "7-Day")
                     }
                 }
-            }
+            )
         }
+    ) { innerPadding ->
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .padding(horizontal = 16.dp),
+            contentPadding = PaddingValues(top = 8.dp, bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            if (state.isLocationBusy) {
+                item { LinearProgressIndicator(modifier = Modifier.fillMaxWidth()) }
+            }
 
-        // Today's Calculated Prayer Times
-        item {
-            SectionCard {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = if (isBn) "আজকের নামাজের সময় (${todayTimes?.date ?: ""})" else "Today's Times (${todayTimes?.date ?: ""})",
-                            style = MaterialTheme.typography.titleMedium
-                        )
-                        TextButton(onClick = onRefreshTimes) {
-                            Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text(strings.refreshSchedule)
-                        }
-                    }
-
-                    if (todayTimes != null) {
-                        Text(
-                            text = "${if (isBn) "সূর্যোদয়" else "Sunrise"}: ${PrayerTimeEngine.formatTime(todayTimes.sunrise, state.settings.timezoneId)} • ${if (isBn) "Adhan গণনা" else "Calculated by Adhan"}",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        HorizontalDivider()
-                        state.todayWindows.forEach { w ->
+            // Location Card
+            item {
+                SectionCard {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
                             Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable { onOpenPrayerConfig(w.prayerName) }
-                                    .padding(vertical = 8.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.weight(1f)
                             ) {
-                                Column(modifier = Modifier.weight(1f)) {
+                                Icon(
+                                    imageVector = Icons.Default.LocationOn,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Column {
                                     Text(
-                                        text = AppStrings.prayerName(w.prayerName, lang),
-                                        style = MaterialTheme.typography.titleMedium
+                                        text = state.settings.locationName,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold
                                     )
                                     Text(
-                                        text = if (w.prayerName == PrayerName.FAJR) {
-                                            if (isBn) "ফজর আযান (fajr.mp3)" else "Fajr Adhan (fajr.mp3)"
-                                        } else {
-                                            if (isBn) "আযান অ্যালার্ম সক্রিয়" else "Adhan alert enabled"
-                                        },
-                                        style = MaterialTheme.typography.bodyMedium,
+                                        text = "${String.format("%.4f", state.settings.latitude)}, ${String.format("%.4f", state.settings.longitude)} • ${state.settings.timezoneId}",
+                                        style = MaterialTheme.typography.bodySmall.copy(fontFamily = JetBrainsMono),
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text(
-                                        text = PrayerTimeEngine.formatTime(w.prayerTimeMillis, state.settings.timezoneId),
-                                        style = MaterialTheme.typography.titleMedium.copy(fontFamily = JetBrainsMono),
-                                        color = MaterialTheme.colorScheme.primary
-                                    )
-                                    IconButton(
-                                        onClick = { editingWindow = w },
-                                        modifier = Modifier.testTag("edit_prayer_time_${w.prayerName.name.lowercase()}")
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.Edit,
-                                            contentDescription = if (isBn) "নামাজের সময় এডিট করুন" else "Edit prayer time",
-                                            tint = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.size(20.dp)
-                                        )
-                                    }
-                                }
+                            }
+                            TextButton(onClick = onRefreshTimes) {
+                                Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text(if (isBn) "রিফ্রেশ" else "Refresh")
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Button(
+                                onClick = {
+                                    locationPermissionLauncher.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
+                                },
+                                enabled = !state.isLocationBusy,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .testTag("prayers_gps_button")
+                            ) {
+                                Icon(Icons.Default.MyLocation, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(strings.useGpsLocation)
+                            }
+                            OutlinedButton(
+                                onClick = { showCityPicker = true },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .testTag("prayers_city_picker_button")
+                            ) {
+                                Text(strings.selectCity)
                             }
                         }
                     }
                 }
             }
-        }
 
-        // Adhan Audio Card (Fajr uses fajr.mp3; Dhuhr/Asr/Maghrib/Isha use dhuhr_asr_maghrib_isha.mp3)
-        item {
-            SectionCard {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.VolumeUp,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            Column {
-                                Text(
-                                    text = if (isBn) "৫ ওয়াক্তে আযান" else "Adhan Audio (All 5 Prayers)",
-                                    style = MaterialTheme.typography.titleMedium
-                                )
-                                Text(
-                                    text = if (isBn) {
-                                        "ফজরে fajr.mp3 এবং যোহর, আসর, মাগরিব ও ইশায় Dhuhr, Asr, Maghrib, and Isha.mp3 বাজবে"
-                                    } else {
-                                        "Plays fajr.mp3 only for Fajr, and Dhuhr, Asr, Maghrib, and Isha.mp3 for the other 4 prayers"
-                                    },
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-                        Switch(
-                            checked = state.isAdhanEnabled,
-                            onCheckedChange = onToggleAdhan,
-                            modifier = Modifier.testTag("prayers_adhan_switch")
-                        )
-                    }
-                    if (state.isAdhanPlaying) {
-                        OutlinedButton(
-                            onClick = onStopAdhan,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(48.dp)
-                                .testTag("prayers_test_adhan_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.StopCircle,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(Modifier.width(6.dp))
-                            Text(if (isBn) "আযান বন্ধ করুন" else "Stop Adhan")
-                        }
+            // Form Header
+            item {
+                Text(
+                    text = if (isBn) {
+                        "ফজর, যোহর, আসর, মাগরিব, ইশা ও জুমুআর সময়"
                     } else {
+                        "Fajr, Dhuhr, Asr, Maghrib, Isha & Jumu'ah"
+                    },
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(horizontal = 4.dp)
+                )
+            }
+
+            // All 5 daily prayers (always on, independent Adhan + Salat time editors)
+            items(state.todayWindows, key = { it.prayerName.name }) { w ->
+                val prayerLabel = if (w.prayerName == PrayerName.DHUHR) {
+                    AppStrings.prayerName(PrayerName.DHUHR, lang, isFridayJumuah = false)
+                } else {
+                    AppStrings.prayerName(w.prayerName, lang)
+                }
+                val adhanZdt = Instant.ofEpochMilli(w.prayerTimeMillis).atZone(zone)
+                val salatZdt = Instant.ofEpochMilli(w.salatTimeMillis).atZone(zone)
+
+                SectionCard(
+                    modifier = Modifier.clickable { onOpenPrayerConfig(w.prayerName) }
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = prayerLabel,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                            StatusPill(
+                                label = strings.alwaysOnLabel,
+                                containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                icon = Icons.Default.CheckCircle
+                            )
+                        }
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             OutlinedButton(
-                                onClick = onTestFajrAdhan,
+                                onClick = {
+                                    activeDialog = if (w.isFridayJumuah) {
+                                        ActiveTimeDialog(
+                                            title = if (isBn) "জুমুআ আযানের সময়" else "Jumu'ah Adhan Time",
+                                            subtitle = if (isBn) "ডিফল্ট: ১২:৩০ PM" else "Default: 12:30 PM",
+                                            initialHour = fridayPrefs.fridayAdhanHour,
+                                            initialMinute = fridayPrefs.fridayAdhanMinute,
+                                            canReset = fridayCustomized,
+                                            target = TimeEditTarget.FRIDAY_ADHAN
+                                        )
+                                    } else {
+                                        ActiveTimeDialog(
+                                            title = if (isBn) "$prayerLabel আযানের সময়" else "$prayerLabel Adhan Time",
+                                            subtitle = "${if (isBn) "অটো হিসাব:" else "Calculated:"} ${PrayerTimeEngine.formatTime(w.autoPrayerTimeMillis, state.settings.timezoneId)}",
+                                            initialHour = adhanZdt.hour,
+                                            initialMinute = adhanZdt.minute,
+                                            canReset = w.isManuallyEdited,
+                                            target = TimeEditTarget.ADHAN,
+                                            prayerName = w.prayerName
+                                        )
+                                    }
+                                },
                                 modifier = Modifier
                                     .weight(1f)
                                     .height(48.dp)
-                                    .testTag("prayers_test_fajr_adhan_button")
+                                    .testTag("edit_adhan_time_${w.prayerName.name.lowercase()}")
                             ) {
-                                Icon(
-                                    imageVector = Icons.Default.PlayArrow,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp)
-                                )
+                                Icon(Icons.Default.VolumeUp, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(4.dp))
-                                Text(if (isBn) "ফজর টেস্ট" else "Test Fajr")
+                                Text(
+                                    text = "${strings.adhanLabel}: ${PrayerTimeEngine.formatTime(w.prayerTimeMillis, state.settings.timezoneId)}",
+                                    style = MaterialTheme.typography.labelMedium.copy(fontFamily = JetBrainsMono),
+                                    maxLines = 1
+                                )
                             }
                             OutlinedButton(
-                                onClick = onTestAdhan,
+                                onClick = {
+                                    activeDialog = if (w.isFridayJumuah) {
+                                        ActiveTimeDialog(
+                                            title = if (isBn) "জুমুআ সালাতের সময়" else "Jumu'ah Salat Time",
+                                            subtitle = if (isBn) "ডিফল্ট: ০১:১৫ PM" else "Default: 01:15 PM",
+                                            initialHour = fridayPrefs.fridaySalatHour,
+                                            initialMinute = fridayPrefs.fridaySalatMinute,
+                                            canReset = fridayCustomized,
+                                            target = TimeEditTarget.FRIDAY_SALAT
+                                        )
+                                    } else {
+                                        ActiveTimeDialog(
+                                            title = if (isBn) "$prayerLabel সালাতের সময়" else "$prayerLabel Salat Time",
+                                            subtitle = if (isBn) "জামাত বা নামাজের সময় সেট করুন" else "Set congregation/Salat time",
+                                            initialHour = salatZdt.hour,
+                                            initialMinute = salatZdt.minute,
+                                            canReset = w.isSalatManuallyEdited,
+                                            target = TimeEditTarget.SALAT,
+                                            prayerName = w.prayerName
+                                        )
+                                    }
+                                },
                                 modifier = Modifier
                                     .weight(1f)
                                     .height(48.dp)
-                                    .testTag("prayers_test_adhan_button")
+                                    .testTag("edit_salat_time_${w.prayerName.name.lowercase()}")
                             ) {
-                                Icon(
-                                    imageVector = Icons.Default.PlayArrow,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp)
-                                )
+                                Icon(Icons.Default.Schedule, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(4.dp))
-                                Text(if (isBn) "যোহর–ইশা টেস্ট" else "Test Dhuhr–Isha")
+                                Text(
+                                    text = "${strings.salatLabel}: ${PrayerTimeEngine.formatTime(w.salatTimeMillis, state.settings.timezoneId)}",
+                                    style = MaterialTheme.typography.labelMedium.copy(fontFamily = JetBrainsMono),
+                                    maxLines = 1
+                                )
                             }
                         }
                     }
                 }
             }
-        }
 
-        // Calculation Method & Asr Method
-        item {
-            SectionCard {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(
-                        text = if (isBn) "হিসাব পদ্ধতি" else "Astronomical Calculation Rules",
-                        style = MaterialTheme.typography.titleMedium
-                    )
-
-                    ExposedDropdownMenuBox(
-                        expanded = calcExpanded,
-                        onExpandedChange = { calcExpanded = !calcExpanded }
-                    ) {
-                        OutlinedTextField(
-                            value = AppStrings.calcMethodLabel(state.settings.calculationMethod),
-                            onValueChange = {},
-                            readOnly = true,
-                            label = { Text(if (isBn) "গণনা পদ্ধতি" else "Calculation Method") },
-                            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = calcExpanded) },
-                            modifier = Modifier
-                                .menuAnchor(MenuAnchorType.PrimaryNotEditable)
-                                .fillMaxWidth()
+            // 6th form item: Friday Jumu'ah Adhan & Salat (default 12:30 PM / 01:15 PM)
+            item {
+                FridayJumuahCard(
+                    timingPrefs = fridayPrefs,
+                    lang = lang,
+                    canReset = fridayCustomized,
+                    onEditAdhan = {
+                        activeDialog = ActiveTimeDialog(
+                            title = if (isBn) "জুমুআ আযানের সময়" else "Friday Jumu'ah Adhan Time",
+                            subtitle = if (isBn) "ডিফল্ট: ১২:৩০ PM (শুক্রবার)" else "Default: 12:30 PM (Fridays)",
+                            initialHour = fridayPrefs.fridayAdhanHour,
+                            initialMinute = fridayPrefs.fridayAdhanMinute,
+                            canReset = fridayCustomized,
+                            target = TimeEditTarget.FRIDAY_ADHAN
                         )
-                        ExposedDropdownMenu(
-                            expanded = calcExpanded,
-                            onDismissRequest = { calcExpanded = false }
-                        ) {
-                            CalculationMethodOption.entries.forEach { method ->
-                                DropdownMenuItem(
-                                    text = { Text(AppStrings.calcMethodLabel(method)) },
-                                    onClick = {
-                                        onChangeCalculationMethod(method)
-                                        calcExpanded = false
-                                    }
-                                )
-                            }
-                        }
-                    }
-
-                    ExposedDropdownMenuBox(
-                        expanded = asrExpanded,
-                        onExpandedChange = { asrExpanded = !asrExpanded }
-                    ) {
-                        OutlinedTextField(
-                            value = AppStrings.asrMethodLabel(state.settings.asrMethod, lang),
-                            onValueChange = {},
-                            readOnly = true,
-                            label = { Text(if (isBn) "আসর পদ্ধতি" else "Asr Juristic Method") },
-                            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = asrExpanded) },
-                            modifier = Modifier
-                                .menuAnchor(MenuAnchorType.PrimaryNotEditable)
-                                .fillMaxWidth()
+                    },
+                    onEditSalat = {
+                        activeDialog = ActiveTimeDialog(
+                            title = if (isBn) "জুমুআ সালাতের সময়" else "Friday Jumu'ah Salat Time",
+                            subtitle = if (isBn) "ডিফল্ট: ০১:১৫ PM (শুক্রবার)" else "Default: 01:15 PM (Fridays)",
+                            initialHour = fridayPrefs.fridaySalatHour,
+                            initialMinute = fridayPrefs.fridaySalatMinute,
+                            canReset = fridayCustomized,
+                            target = TimeEditTarget.FRIDAY_SALAT
                         )
-                        ExposedDropdownMenu(
-                            expanded = asrExpanded,
-                            onDismissRequest = { asrExpanded = false }
-                        ) {
-                            AsrMethodOption.entries.forEach { asr ->
-                                DropdownMenuItem(
-                                    text = { Text(AppStrings.asrMethodLabel(asr, lang)) },
-                                    onClick = {
-                                        onChangeAsrMethod(asr)
-                                        asrExpanded = false
-                                    }
-                                )
-                            }
-                        }
-                    }
-                }
+                    },
+                    onReset = onResetFridayTimes
+                )
             }
         }
     }
@@ -504,64 +444,164 @@ fun PrayerTimesScreen(
         )
     }
 
-    editingWindow?.let { target ->
-        PrayerTimeEditDialog(
-            window = target,
-            timezoneId = state.settings.timezoneId,
+    activeDialog?.let { dlg ->
+        GenericTimeEditDialog(
+            dialog = dlg,
             language = lang,
-            onDismiss = { editingWindow = null },
-            onSave = { hour, minute ->
-                onEditPrayerTime(target.prayerName, hour, minute)
-                editingWindow = null
+            onDismiss = { activeDialog = null },
+            onSave = { h, m ->
+                when (dlg.target) {
+                    TimeEditTarget.ADHAN -> dlg.prayerName?.let { onEditAdhanTime(it, h, m) }
+                    TimeEditTarget.SALAT -> dlg.prayerName?.let { onEditSalatTime(it, h, m) }
+                    TimeEditTarget.FRIDAY_ADHAN -> onEditFridayAdhan(h, m)
+                    TimeEditTarget.FRIDAY_SALAT -> onEditFridaySalat(h, m)
+                }
+                activeDialog = null
             },
-            onResetAuto = {
-                onResetPrayerTime(target.prayerName)
-                editingWindow = null
+            onReset = {
+                when (dlg.target) {
+                    TimeEditTarget.ADHAN -> dlg.prayerName?.let { onResetAdhanTime(it) }
+                    TimeEditTarget.SALAT -> dlg.prayerName?.let { onResetSalatTime(it) }
+                    TimeEditTarget.FRIDAY_ADHAN, TimeEditTarget.FRIDAY_SALAT -> onResetFridayTimes()
+                }
+                activeDialog = null
             }
         )
     }
 }
 
-/**
- * Screen 7: Prayer Schedule Settings (Per-Prayer Configuration)
- */
+@Composable
+private fun FridayJumuahCard(
+    timingPrefs: PrayerTimingPrefs,
+    lang: AppLanguage,
+    canReset: Boolean,
+    onEditAdhan: () -> Unit,
+    onEditSalat: () -> Unit,
+    onReset: () -> Unit
+) {
+    val isBn = lang == AppLanguage.BENGALI
+    val strings = UiText.of(lang)
+    val adhanStr = PrayerTimeEngine.formatHourMinute(timingPrefs.fridayAdhanHour, timingPrefs.fridayAdhanMinute)
+    val salatStr = PrayerTimeEngine.formatHourMinute(timingPrefs.fridaySalatHour, timingPrefs.fridaySalatMinute)
+
+    SectionCard(containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f)) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Mosque,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Column {
+                        Text(
+                            text = if (isBn) "জুমুআ (শুক্রবার)" else "Jumu'ah (Friday)",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = if (isBn) {
+                                "প্রতি শুক্রবার দুপুর ১২:৩০ মিনিটে অটো আযান বাজবে"
+                            } else {
+                                "Plays Adhan automatically every Friday at 12:30 PM by default"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                if (canReset) {
+                    TextButton(
+                        onClick = onReset,
+                        modifier = Modifier.testTag("friday_reset_button")
+                    ) {
+                        Icon(Icons.Default.RestartAlt, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(2.dp))
+                        Text(if (isBn) "ডিফল্ট" else "Reset")
+                    }
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedButton(
+                    onClick = onEditAdhan,
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .testTag("friday_edit_adhan_button")
+                ) {
+                    Icon(Icons.Default.VolumeUp, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        text = "${strings.adhanLabel}: $adhanStr",
+                        style = MaterialTheme.typography.labelMedium.copy(fontFamily = JetBrainsMono),
+                        maxLines = 1
+                    )
+                }
+                OutlinedButton(
+                    onClick = onEditSalat,
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .testTag("friday_edit_salat_button")
+                ) {
+                    Icon(Icons.Default.Schedule, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        text = "${strings.salatLabel}: $salatStr",
+                        style = MaterialTheme.typography.labelMedium.copy(fontFamily = JetBrainsMono),
+                        maxLines = 1
+                    )
+                }
+            }
+        }
+    }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun PrayerScheduleSettingsScreen(
     state: MainUiState,
     initialPrayerOrder: Int,
     onBack: () -> Unit,
-    onSaveSchedule: (PrayerScheduleEntity) -> Unit
+    onEditAdhanTime: (PrayerName, Int, Int) -> Unit,
+    onResetAdhanTime: (PrayerName) -> Unit,
+    onEditSalatTime: (PrayerName, Int, Int) -> Unit,
+    onResetSalatTime: (PrayerName) -> Unit,
+    onEditFridayAdhan: (Int, Int) -> Unit,
+    onEditFridaySalat: (Int, Int) -> Unit,
+    onResetFridayTimes: () -> Unit
 ) {
     val lang = state.settings.language
     val strings = UiText.of(lang)
     val isBn = lang == AppLanguage.BENGALI
-
-    var selectedPrayer by remember {
-        mutableStateOf(PrayerName.entries.firstOrNull { it.order == initialPrayerOrder } ?: PrayerName.FAJR)
-    }
-
-    val currentSchedule = state.schedules.firstOrNull { it.prayerName == selectedPrayer }
-        ?: PrayerScheduleEntity(id = selectedPrayer.order, prayerName = selectedPrayer)
-
-    var enabled by remember(currentSchedule) { mutableStateOf(currentSchedule.enabled) }
-    var offsetMinutes by remember(currentSchedule) { mutableIntStateOf(currentSchedule.disconnectOffset) }
-    var customOffsetText by remember(currentSchedule) { mutableStateOf(currentSchedule.disconnectOffset.toString()) }
-    var durationMinutes by remember(currentSchedule) { mutableIntStateOf(currentSchedule.reconnectDuration) }
-    var customDurationText by remember(currentSchedule) { mutableStateOf(currentSchedule.reconnectDuration.toString()) }
-    var adjustmentMinutes by remember(currentSchedule) { mutableIntStateOf(currentSchedule.manualTimeAdjustment) }
-    var overrideHour by remember(currentSchedule) { mutableStateOf(currentSchedule.overrideHour) }
-    var overrideMinute by remember(currentSchedule) { mutableStateOf(currentSchedule.overrideMinute) }
-    var selectedBands by remember(currentSchedule) { mutableStateOf(currentSchedule.bandsSet()) }
-    var showTimePicker by remember { mutableStateOf(false) }
-
-    val selectedWindow = state.todayWindows.firstOrNull { it.prayerName == selectedPrayer }
     val zone = remember(state.settings.timezoneId) {
         runCatching { ZoneId.of(state.settings.timezoneId) }.getOrElse { ZoneId.of("Asia/Dhaka") }
     }
 
-    val durationPresets = listOf(5, 10, 15, 20, 25, 30, 45, 60)
-    val offsetPresets = listOf(-10, -5, 0, 5, 10)
+    var selectedPrayer by remember {
+        mutableStateOf(PrayerName.entries.firstOrNull { it.order == initialPrayerOrder } ?: PrayerName.FAJR)
+    }
+    var activeDialog by remember { mutableStateOf<ActiveTimeDialog?>(null) }
+
+    val selectedWindow = state.todayWindows.firstOrNull { it.prayerName == selectedPrayer }
+    val fridayPrefs = state.timingPrefs
+    val fridayCustomized =
+        fridayPrefs.fridayAdhanHour != PrayerTimingPrefs.DEFAULT_FRIDAY_ADHAN_HOUR ||
+            fridayPrefs.fridayAdhanMinute != PrayerTimingPrefs.DEFAULT_FRIDAY_ADHAN_MINUTE ||
+            fridayPrefs.fridaySalatHour != PrayerTimingPrefs.DEFAULT_FRIDAY_SALAT_HOUR ||
+            fridayPrefs.fridaySalatMinute != PrayerTimingPrefs.DEFAULT_FRIDAY_SALAT_MINUTE
 
     Scaffold(
         topBar = {
@@ -576,7 +616,6 @@ fun PrayerScheduleSettingsScreen(
             contentPadding = PaddingValues(top = 8.dp, bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // Prayer Selector Chips
             item {
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -593,7 +632,6 @@ fun PrayerScheduleSettingsScreen(
                 }
             }
 
-            // Enable Toggle
             item {
                 SectionCard {
                     Row(
@@ -603,225 +641,199 @@ fun PrayerScheduleSettingsScreen(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "${AppStrings.prayerName(selectedPrayer, lang)} Adhan & Alert",
-                                style = MaterialTheme.typography.titleMedium
+                                text = AppStrings.prayerName(selectedPrayer, lang),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = if (isBn) "এই ওয়াক্তে স্বয়ংক্রিয়ভাবে আযান ও রিমাইন্ডার চলবে" else "Play Adhan and send reminder for this prayer",
+                                text = if (isBn) {
+                                    "দৈনিক নামাজের সময়সূচি সর্বদা চালু থাকবে"
+                                } else {
+                                    "Daily prayer schedule stays permanently active"
+                                },
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
-                        Switch(
-                            checked = enabled,
-                            onCheckedChange = { enabled = it },
-                            modifier = Modifier.testTag("schedule_enabled_switch")
+                        StatusPill(
+                            label = strings.alwaysOnLabel,
+                            containerColor = MaterialTheme.colorScheme.primaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                            icon = Icons.Default.CheckCircle
                         )
                     }
                 }
             }
 
-            // Direct Prayer Time Edit / Override
-            item {
-                val hasExact = overrideHour != null && overrideMinute != null
-                val effectiveLabel = when {
-                    hasExact -> {
-                        val date = selectedWindow?.date?.let { runCatching { java.time.LocalDate.parse(it) }.getOrNull() }
-                            ?: java.time.LocalDate.now(zone)
-                        val millis = java.time.ZonedDateTime.of(
-                            date,
-                            java.time.LocalTime.of(overrideHour!!, overrideMinute!!),
-                            zone
-                        ).toInstant().toEpochMilli()
-                        PrayerTimeEngine.formatTime(millis, state.settings.timezoneId)
-                    }
-                    selectedWindow != null -> PrayerTimeEngine.formatTime(
-                        selectedWindow.autoPrayerTimeMillis + adjustmentMinutes * 60_000L,
-                        state.settings.timezoneId
-                    )
-                    else -> "--:--"
-                }
+            if (selectedWindow != null) {
+                val adhanZdt = Instant.ofEpochMilli(selectedWindow.prayerTimeMillis).atZone(zone)
+                val salatZdt = Instant.ofEpochMilli(selectedWindow.salatTimeMillis).atZone(zone)
+                val prayerLabel = AppStrings.prayerName(selectedPrayer, lang, selectedWindow.isFridayJumuah)
 
-                SectionCard {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = if (isBn) "নামাজের সময়" else "Prayer Time",
-                                    style = MaterialTheme.typography.titleMedium
-                                )
-                                if (selectedWindow != null && (hasExact || adjustmentMinutes != 0)) {
+                item {
+                    SectionCard {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = "${if (isBn) "হিসাব সময়:" else "Calculated:"} ${PrayerTimeEngine.formatTime(selectedWindow.autoPrayerTimeMillis, state.settings.timezoneId)}",
-                                        style = MaterialTheme.typography.bodyMedium,
+                                        text = if (isBn) "আযানের সময়" else "Adhan Time",
+                                        style = MaterialTheme.typography.titleMedium
+                                    )
+                                    Text(
+                                        text = if (isBn) {
+                                            "এই সময়ে স্বয়ংক্রিয়ভাবে আযান বাজবে"
+                                        } else {
+                                            "Adhan audio plays automatically at this time"
+                                        },
+                                        style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
+                                Text(
+                                    text = PrayerTimeEngine.formatTime(selectedWindow.prayerTimeMillis, state.settings.timezoneId),
+                                    style = MaterialTheme.typography.headlineSmall.copy(fontFamily = JetBrainsMono),
+                                    color = MaterialTheme.colorScheme.primary
+                                )
                             }
-                            Text(
-                                text = effectiveLabel,
-                                style = MaterialTheme.typography.headlineSmall.copy(fontFamily = JetBrainsMono),
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                        }
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            OutlinedButton(
-                                onClick = { showTimePicker = true },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(48.dp)
-                                    .testTag("schedule_edit_time_button")
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text(if (isBn) "সময় এডিট করুন" else "Edit Time")
-                            }
-                            if (hasExact || adjustmentMinutes != 0) {
-                                TextButton(
+                                Button(
                                     onClick = {
-                                        overrideHour = null
-                                        overrideMinute = null
-                                        adjustmentMinutes = 0
+                                        activeDialog = if (selectedWindow.isFridayJumuah) {
+                                            ActiveTimeDialog(
+                                                title = if (isBn) "জুমুআ আযানের সময়" else "Jumu'ah Adhan Time",
+                                                subtitle = if (isBn) "ডিফল্ট: ১২:৩০ PM" else "Default: 12:30 PM",
+                                                initialHour = fridayPrefs.fridayAdhanHour,
+                                                initialMinute = fridayPrefs.fridayAdhanMinute,
+                                                canReset = fridayCustomized,
+                                                target = TimeEditTarget.FRIDAY_ADHAN
+                                            )
+                                        } else {
+                                            ActiveTimeDialog(
+                                                title = if (isBn) "$prayerLabel আযানের সময়" else "$prayerLabel Adhan Time",
+                                                subtitle = "${if (isBn) "অটো হিসাব:" else "Calculated:"} ${PrayerTimeEngine.formatTime(selectedWindow.autoPrayerTimeMillis, state.settings.timezoneId)}",
+                                                initialHour = adhanZdt.hour,
+                                                initialMinute = adhanZdt.minute,
+                                                canReset = selectedWindow.isManuallyEdited,
+                                                target = TimeEditTarget.ADHAN,
+                                                prayerName = selectedPrayer
+                                            )
+                                        }
                                     },
                                     modifier = Modifier
+                                        .weight(1f)
                                         .height(48.dp)
-                                        .testTag("schedule_reset_time_button")
+                                        .testTag("schedule_edit_adhan_button")
                                 ) {
-                                    Icon(Icons.Default.RestartAlt, contentDescription = null, modifier = Modifier.size(18.dp))
-                                    Spacer(Modifier.width(4.dp))
-                                    Text(if (isBn) "অটো" else "Reset")
+                                    Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(if (isBn) "আযান সময় সেট" else "Set Adhan Time")
                                 }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Disconnect Timing Offset (Before / Exact / After / Custom)
-            item {
-                SectionCard {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text(
-                            text = if (isBn) "কখন WiFi বন্ধ হবে?" else "Disconnect Timing",
-                            style = MaterialTheme.typography.titleMedium
-                        )
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            offsetPresets.forEach { off ->
-                                val label = when {
-                                    off < 0 -> "${-off}m Before"
-                                    off == 0 -> "At Prayer Time"
-                                    else -> "+${off}m After"
-                                }
-                                FilterChip(
-                                    selected = offsetMinutes == off,
-                                    onClick = {
-                                        offsetMinutes = off
-                                        customOffsetText = off.toString()
-                                    },
-                                    label = { Text(label) }
-                                )
-                            }
-                        }
-                        OutlinedTextField(
-                            value = customOffsetText,
-                            onValueChange = { txt ->
-                                customOffsetText = txt
-                                txt.toIntOrNull()?.let { offsetMinutes = it.coerceIn(-60, 60) }
-                            },
-                            label = { Text("Custom Offset (minutes, negative = before prayer)") },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
-                }
-            }
-
-            // Reconnect Duration (5, 10, 15, 20, 25, 30, 45, 60 + Custom)
-            item {
-                SectionCard {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text(
-                            text = if (isBn) "কতক্ষণ পর WiFi চালু হবে?" else "Reconnect Duration",
-                            style = MaterialTheme.typography.titleMedium
-                        )
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            durationPresets.forEach { mins ->
-                                FilterChip(
-                                    selected = durationMinutes == mins,
-                                    onClick = {
-                                        durationMinutes = mins
-                                        customDurationText = mins.toString()
-                                    },
-                                    label = { Text("$mins ${strings.minutesShort}") }
-                                )
-                            }
-                        }
-                        OutlinedTextField(
-                            value = customDurationText,
-                            onValueChange = { txt ->
-                                val clean = txt.filter(Char::isDigit)
-                                customDurationText = clean
-                                clean.toIntOrNull()?.let { durationMinutes = it.coerceIn(1, 180) }
-                            },
-                            label = { Text("Custom Duration (minutes)") },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
-                }
-            }
-
-            // Manual Time Adjustment
-            item {
-                SectionCard {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = if (overrideHour != null && overrideMinute != null) {
-                                    if (isBn) "নামাজের সময় সেট করা আছে" else "Time adjustment"
-                                } else {
-                                    if (isBn) {
-                                        "সময় সমন্বয়: ${if (adjustmentMinutes >= 0) "+$adjustmentMinutes" else "$adjustmentMinutes"} মি."
-                                    } else {
-                                        "Time Adjustment: ${if (adjustmentMinutes >= 0) "+$adjustmentMinutes" else "$adjustmentMinutes"} min"
+                                if (selectedWindow.isManuallyEdited) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            if (selectedWindow.isFridayJumuah) onResetFridayTimes()
+                                            else onResetAdhanTime(selectedPrayer)
+                                        },
+                                        modifier = Modifier
+                                            .height(48.dp)
+                                            .testTag("schedule_reset_adhan_button")
+                                    ) {
+                                        Icon(Icons.Default.RestartAlt, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text(if (isBn) "অটো" else "Auto")
                                     }
-                                },
-                                style = MaterialTheme.typography.bodyLarge
-                            )
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                OutlinedButton(onClick = {
-                                    overrideHour = null
-                                    overrideMinute = null
-                                    adjustmentMinutes = (adjustmentMinutes - 1).coerceAtLeast(-30)
-                                }) {
-                                    Text("-1m")
                                 }
-                                OutlinedButton(onClick = {
-                                    overrideHour = null
-                                    overrideMinute = null
-                                    adjustmentMinutes = (adjustmentMinutes + 1).coerceAtMost(30)
-                                }) {
-                                    Text("+1m")
+                            }
+                        }
+                    }
+                }
+
+                item {
+                    SectionCard {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = if (isBn) "সালাতের সময় (জামাত)" else "Salat Time (Jamaat)",
+                                        style = MaterialTheme.typography.titleMedium
+                                    )
+                                    Text(
+                                        text = if (isBn) {
+                                            "আপনার মসজিদ অনুযায়ী সালাতের সময় সেট করুন"
+                                        } else {
+                                            "Set your congregation / Salat start time"
+                                        },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Text(
+                                    text = PrayerTimeEngine.formatTime(selectedWindow.salatTimeMillis, state.settings.timezoneId),
+                                    style = MaterialTheme.typography.headlineSmall.copy(fontFamily = JetBrainsMono),
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Button(
+                                    onClick = {
+                                        activeDialog = if (selectedWindow.isFridayJumuah) {
+                                            ActiveTimeDialog(
+                                                title = if (isBn) "জুমুআ সালাতের সময়" else "Jumu'ah Salat Time",
+                                                subtitle = if (isBn) "ডিফল্ট: ০১:১৫ PM" else "Default: 01:15 PM",
+                                                initialHour = fridayPrefs.fridaySalatHour,
+                                                initialMinute = fridayPrefs.fridaySalatMinute,
+                                                canReset = fridayCustomized,
+                                                target = TimeEditTarget.FRIDAY_SALAT
+                                            )
+                                        } else {
+                                            ActiveTimeDialog(
+                                                title = if (isBn) "$prayerLabel সালাতের সময়" else "$prayerLabel Salat Time",
+                                                subtitle = if (isBn) "আযানের পর সালাতের সময় নির্ধারণ করুন" else "Set Salat start time after Adhan",
+                                                initialHour = salatZdt.hour,
+                                                initialMinute = salatZdt.minute,
+                                                canReset = selectedWindow.isSalatManuallyEdited,
+                                                target = TimeEditTarget.SALAT,
+                                                prayerName = selectedPrayer
+                                            )
+                                        }
+                                    },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(48.dp)
+                                        .testTag("schedule_edit_salat_button")
+                                ) {
+                                    Icon(Icons.Default.Schedule, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(if (isBn) "সালাত সময় সেট" else "Set Salat Time")
+                                }
+                                if (selectedWindow.isSalatManuallyEdited) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            if (selectedWindow.isFridayJumuah) onResetFridayTimes()
+                                            else onResetSalatTime(selectedPrayer)
+                                        },
+                                        modifier = Modifier
+                                            .height(48.dp)
+                                            .testTag("schedule_reset_salat_button")
+                                    ) {
+                                        Icon(Icons.Default.RestartAlt, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text(if (isBn) "অটো" else "Auto")
+                                    }
                                 }
                             }
                         }
@@ -829,75 +841,65 @@ fun PrayerScheduleSettingsScreen(
                 }
             }
 
-            item {
-                Button(
-                    onClick = {
-                        onSaveSchedule(
-                            currentSchedule.copy(
-                                enabled = enabled,
-                                disconnectOffset = offsetMinutes,
-                                reconnectDuration = durationMinutes.coerceAtLeast(1),
-                                selectedWifiBands = selectedBands.joinToString(",") { it.name },
-                                manualTimeAdjustment = adjustmentMinutes,
-                                overrideHour = overrideHour,
-                                overrideMinute = overrideMinute
+            if (selectedPrayer == PrayerName.DHUHR) {
+                item {
+                    FridayJumuahCard(
+                        timingPrefs = fridayPrefs,
+                        lang = lang,
+                        canReset = fridayCustomized,
+                        onEditAdhan = {
+                            activeDialog = ActiveTimeDialog(
+                                title = if (isBn) "জুমুআ আযানের সময়" else "Friday Jumu'ah Adhan Time",
+                                subtitle = if (isBn) "ডিফল্ট: ১২:৩০ PM (শুক্রবার)" else "Default: 12:30 PM (Fridays)",
+                                initialHour = fridayPrefs.fridayAdhanHour,
+                                initialMinute = fridayPrefs.fridayAdhanMinute,
+                                canReset = fridayCustomized,
+                                target = TimeEditTarget.FRIDAY_ADHAN
                             )
-                        )
-                        onBack()
-                    },
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(52.dp)
-                        .testTag("schedule_save_button")
-                ) {
-                    Text(if (isBn) "শিডিউল সংরক্ষণ করুন" else "Save Prayer Schedule")
+                        },
+                        onEditSalat = {
+                            activeDialog = ActiveTimeDialog(
+                                title = if (isBn) "জুমুআ সালাতের সময়" else "Friday Jumu'ah Salat Time",
+                                subtitle = if (isBn) "ডিফল্ট: ০১:১৫ PM (শুক্রবার)" else "Default: 01:15 PM (Fridays)",
+                                initialHour = fridayPrefs.fridaySalatHour,
+                                initialMinute = fridayPrefs.fridaySalatMinute,
+                                canReset = fridayCustomized,
+                                target = TimeEditTarget.FRIDAY_SALAT
+                            )
+                        },
+                        onReset = onResetFridayTimes
+                    )
                 }
             }
         }
     }
 
-    if (showTimePicker && selectedWindow != null) {
-        val currentWindow = selectedWindow.let { w ->
-            if (overrideHour != null && overrideMinute != null) {
-                val date = runCatching { java.time.LocalDate.parse(w.date) }.getOrElse { java.time.LocalDate.now(zone) }
-                val millis = java.time.ZonedDateTime.of(
-                    date,
-                    java.time.LocalTime.of(overrideHour!!, overrideMinute!!),
-                    zone
-                ).toInstant().toEpochMilli()
-                w.copy(prayerTimeMillis = millis, isManuallyEdited = true)
-            } else {
-                w.copy(
-                    prayerTimeMillis = w.autoPrayerTimeMillis + adjustmentMinutes * 60_000L,
-                    isManuallyEdited = adjustmentMinutes != 0
-                )
-            }
-        }
-        PrayerTimeEditDialog(
-            window = currentWindow,
-            timezoneId = state.settings.timezoneId,
+    activeDialog?.let { dlg ->
+        GenericTimeEditDialog(
+            dialog = dlg,
             language = lang,
-            onDismiss = { showTimePicker = false },
+            onDismiss = { activeDialog = null },
             onSave = { h, m ->
-                overrideHour = h
-                overrideMinute = m
-                adjustmentMinutes = 0
-                showTimePicker = false
+                when (dlg.target) {
+                    TimeEditTarget.ADHAN -> dlg.prayerName?.let { onEditAdhanTime(it, h, m) }
+                    TimeEditTarget.SALAT -> dlg.prayerName?.let { onEditSalatTime(it, h, m) }
+                    TimeEditTarget.FRIDAY_ADHAN -> onEditFridayAdhan(h, m)
+                    TimeEditTarget.FRIDAY_SALAT -> onEditFridaySalat(h, m)
+                }
+                activeDialog = null
             },
-            onResetAuto = {
-                overrideHour = null
-                overrideMinute = null
-                adjustmentMinutes = 0
-                showTimePicker = false
+            onReset = {
+                when (dlg.target) {
+                    TimeEditTarget.ADHAN -> dlg.prayerName?.let { onResetAdhanTime(it) }
+                    TimeEditTarget.SALAT -> dlg.prayerName?.let { onResetSalatTime(it) }
+                    TimeEditTarget.FRIDAY_ADHAN, TimeEditTarget.FRIDAY_SALAT -> onResetFridayTimes()
+                }
+                activeDialog = null
             }
         )
     }
 }
 
-/**
- * Screen 10: Schedule Preview (7-Day Forecast)
- */
 @Composable
 fun SchedulePreviewScreen(
     state: MainUiState,
@@ -906,6 +908,7 @@ fun SchedulePreviewScreen(
 ) {
     val lang = state.settings.language
     val strings = UiText.of(lang)
+    val isBn = lang == AppLanguage.BENGALI
     val engine = remember { PrayerTimeEngine() }
 
     Scaffold(
@@ -915,7 +918,7 @@ fun SchedulePreviewScreen(
                 onBack = onBack,
                 actions = {
                     TextButton(onClick = onRefresh) {
-                        Text(if (lang == AppLanguage.BENGALI) "রিফ্রেশ" else "Refresh")
+                        Text(if (isBn) "রিফ্রেশ" else "Refresh")
                     }
                 }
             )
@@ -930,14 +933,33 @@ fun SchedulePreviewScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             items(state.upcomingWeek, key = { it.date }) { day ->
-                val windows = engine.computeWindowsForDay(day, state.schedules, state.settings.timezoneId)
+                val isFriday = runCatching { LocalDate.parse(day.date).dayOfWeek == DayOfWeek.FRIDAY }.getOrDefault(false)
+                val windows = engine.computeWindowsForDay(
+                    dailyTimes = day,
+                    schedules = state.schedules,
+                    timezoneId = state.settings.timezoneId,
+                    timingPrefs = state.timingPrefs
+                )
                 SectionCard {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(
-                            text = "${day.date} • ${day.locationLabel}",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "${day.date} • ${day.locationLabel}",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                            if (isFriday) {
+                                StatusPill(
+                                    label = if (isBn) "জুমুআ" else "Friday",
+                                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer
+                                )
+                            }
+                        }
                         HorizontalDivider()
                         windows.forEach { w ->
                             Row(
@@ -946,21 +968,13 @@ fun SchedulePreviewScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = AppStrings.prayerName(w.prayerName, lang),
+                                    text = AppStrings.prayerName(w.prayerName, lang, w.isFridayJumuah),
                                     style = MaterialTheme.typography.labelLarge
                                 )
-                                val statusText = when {
-                                    !w.enabled -> if (lang == AppLanguage.BENGALI) "বন্ধ" else "Disabled"
-                                    else -> PrayerTimeEngine.formatTime(w.prayerTimeMillis, state.settings.timezoneId)
-                                }
                                 Text(
-                                    text = statusText,
-                                    style = MaterialTheme.typography.bodyMedium.copy(fontFamily = JetBrainsMono),
-                                    color = if (w.enabled) {
-                                        MaterialTheme.colorScheme.primary
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurfaceVariant
-                                    }
+                                    text = "${strings.adhanLabel} ${PrayerTimeEngine.formatTime(w.prayerTimeMillis, state.settings.timezoneId)} • ${strings.salatLabel} ${PrayerTimeEngine.formatTime(w.salatTimeMillis, state.settings.timezoneId)}",
+                                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = JetBrainsMono),
+                                    color = MaterialTheme.colorScheme.primary
                                 )
                             }
                         }
@@ -973,45 +987,30 @@ fun SchedulePreviewScreen(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun PrayerTimeEditDialog(
-    window: ComputedPrayerWindow,
-    timezoneId: String,
+private fun GenericTimeEditDialog(
+    dialog: ActiveTimeDialog,
     language: AppLanguage,
     onDismiss: () -> Unit,
     onSave: (hour: Int, minute: Int) -> Unit,
-    onResetAuto: () -> Unit
+    onReset: () -> Unit
 ) {
     val isBn = language == AppLanguage.BENGALI
-    val zone = remember(timezoneId) {
-        runCatching { ZoneId.of(timezoneId) }.getOrElse { ZoneId.of("Asia/Dhaka") }
-    }
-    val initialZdt = remember(window.prayerTimeMillis, zone) {
-        Instant.ofEpochMilli(window.prayerTimeMillis).atZone(zone)
-    }
     val pickerState = rememberTimePickerState(
-        initialHour = initialZdt.hour,
-        initialMinute = initialZdt.minute,
+        initialHour = dialog.initialHour,
+        initialMinute = dialog.initialMinute,
         is24Hour = false
     )
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = {
-            Text(
-                text = if (isBn) {
-                    "${AppStrings.prayerName(window.prayerName, language)} নামাজের সময় এডিট"
-                } else {
-                    "Edit ${AppStrings.prayerName(window.prayerName, language)} Time"
-                }
-            )
-        },
+        title = { Text(dialog.title) },
         text = {
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Text(
-                    text = "${if (isBn) "অটো হিসাব:" else "Calculated auto time:"} ${PrayerTimeEngine.formatTime(window.autoPrayerTimeMillis, timezoneId)}",
+                    text = dialog.subtitle,
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -1028,12 +1027,12 @@ private fun PrayerTimeEditDialog(
         },
         dismissButton = {
             Row {
-                if (window.isManuallyEdited) {
+                if (dialog.canReset) {
                     TextButton(
-                        onClick = onResetAuto,
+                        onClick = onReset,
                         modifier = Modifier.testTag("time_picker_reset_button")
                     ) {
-                        Text(if (isBn) "অটোতে ফিরুন" else "Reset Auto")
+                        Text(if (isBn) "অটোতে ফিরুন" else "Reset")
                     }
                 }
                 TextButton(onClick = onDismiss) {

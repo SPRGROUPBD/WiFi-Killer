@@ -1,7 +1,7 @@
 package com.example.data.db
 
 import com.example.prayer.PrayerTimeEngine
-import com.example.security.SecretCipher
+import com.example.prayer.PrayerTimingPreferences
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
@@ -11,21 +11,21 @@ import java.time.ZoneId
 
 class WiFiKillerRepository(
     private val db: WiFiKillerDatabase,
-    private val cipher: SecretCipher,
-    private val prayerEngine: PrayerTimeEngine
+    private val prayerEngine: PrayerTimeEngine,
+    private val timingPreferences: PrayerTimingPreferences? = null
 ) {
-    private val routerDao = db.routerDao()
     private val scheduleDao = db.prayerScheduleDao()
     private val prayerTimesDao = db.dailyPrayerTimesDao()
     private val logDao = db.automationLogDao()
     private val settingsDao = db.appSettingsDao()
     private val settingsMutex = Mutex()
 
-    val primaryRouter: Flow<RouterEntity?> = routerDao.observePrimaryRouter()
-    val prayerSchedules: Flow<List<PrayerScheduleEntity>> = scheduleDao.observeSchedules()
+    val prayerSchedules: Flow<List<PrayerScheduleEntity>> = scheduleDao.observeSchedules().map { rows ->
+        rows.map { it.copy(enabled = true) }
+    }
     val automationLogs: Flow<List<AutomationLogEntity>> = logDao.observeLogs()
     val appSettings: Flow<AppSettingsEntity> = settingsDao.observeSettings().map {
-        it ?: AppSettingsEntity()
+        it ?: AppSettingsEntity(language = AppLanguage.BENGALI)
     }
 
     fun observeUpcomingPrayerWeek(timezoneId: String): Flow<List<DailyPrayerTimesEntity>> {
@@ -37,15 +37,20 @@ class WiFiKillerRepository(
         val activeSettings = settingsMutex.withLock {
             val settings = settingsDao.getSettings()
             if (settings == null) {
-                val defaults = AppSettingsEntity(preferredExecutionMode = ExecutionMode.PHONE_WIFI_CONTROL)
+                val defaults = AppSettingsEntity(language = AppLanguage.BENGALI)
                 settingsDao.upsertSettings(defaults)
+                timingPreferences?.markMigratedDefaultBangla()
                 defaults
-            } else if (settings.preferredExecutionMode != ExecutionMode.PHONE_WIFI_CONTROL) {
-                val migrated = settings.copy(preferredExecutionMode = ExecutionMode.PHONE_WIFI_CONTROL)
-                settingsDao.upsertSettings(migrated)
-                migrated
             } else {
-                settings
+                var updated = settings
+                if (timingPreferences != null && !timingPreferences.hasMigratedDefaultBangla()) {
+                    updated = updated.copy(language = AppLanguage.BENGALI)
+                    timingPreferences.markMigratedDefaultBangla()
+                }
+                if (updated != settings) {
+                    settingsDao.upsertSettings(updated)
+                }
+                updated
             }
         }
 
@@ -53,8 +58,9 @@ class WiFiKillerRepository(
         if (schedules.isEmpty()) {
             scheduleDao.insertAll(defaultSchedules())
         } else {
-            schedules.filter { it.skippedForDate != null }.forEach {
-                scheduleDao.updateSchedule(it.copy(skippedForDate = null))
+            // Ensure all 5 daily prayers stay permanently enabled and clear one-off skips.
+            schedules.filter { !it.enabled || it.skippedForDate != null }.forEach {
+                scheduleDao.updateSchedule(it.copy(enabled = true, skippedForDate = null))
             }
         }
 
@@ -84,7 +90,7 @@ class WiFiKillerRepository(
     }
 
     suspend fun getSettings(): AppSettingsEntity {
-        return settingsDao.getSettings() ?: AppSettingsEntity().also {
+        return settingsDao.getSettings() ?: AppSettingsEntity(language = AppLanguage.BENGALI).also {
             settingsDao.upsertSettings(it)
         }
     }
@@ -103,17 +109,18 @@ class WiFiKillerRepository(
             scheduleDao.insertAll(defaults)
             return defaults
         }
-        return current
+        return current.map { it.copy(enabled = true) }
     }
 
     suspend fun updatePrayerSchedule(schedule: PrayerScheduleEntity) {
-        scheduleDao.updateSchedule(schedule)
+        scheduleDao.updateSchedule(schedule.copy(enabled = true))
     }
 
     suspend fun savePrayerTimeOverride(prayerName: PrayerName, hour: Int, minute: Int): PrayerScheduleEntity {
         val existing = getSchedules().firstOrNull { it.prayerName == prayerName }
             ?: PrayerScheduleEntity(id = prayerName.order, prayerName = prayerName)
         val updated = existing.copy(
+            enabled = true,
             overrideHour = hour.coerceIn(0, 23),
             overrideMinute = minute.coerceIn(0, 59),
             manualTimeAdjustment = 0
@@ -126,77 +133,13 @@ class WiFiKillerRepository(
         val existing = getSchedules().firstOrNull { it.prayerName == prayerName }
             ?: PrayerScheduleEntity(id = prayerName.order, prayerName = prayerName)
         val updated = existing.copy(
+            enabled = true,
             overrideHour = null,
             overrideMinute = null,
             manualTimeAdjustment = 0
         )
         scheduleDao.updateSchedule(updated)
         return updated
-    }
-
-    suspend fun saveRouter(
-        existingId: Int = 0,
-        routerName: String,
-        routerModel: String,
-        routerIP: String,
-        port: Int,
-        useHttps: Boolean,
-        username: String,
-        rawPassword: String,
-        integrationType: RouterIntegrationType,
-        connectionStatus: RouterConnectionStatus,
-        supportsNativeScheduling: Boolean,
-        nativeSchedulingActive: Boolean,
-        customOffEndpoint: String = "",
-        customOnEndpoint: String = "",
-        remoteManagementEnabled: Boolean = false,
-        remoteHost: String = "",
-        remotePort: Int = 8888,
-        remoteUseHttps: Boolean = false
-    ): RouterEntity {
-        val encrypted = if (rawPassword.isNotEmpty()) {
-            cipher.encrypt(rawPassword)
-        } else {
-            routerDao.getPrimaryRouter()?.encryptedCredentials ?: ""
-        }
-        val entity = RouterEntity(
-            id = existingId,
-            routerName = routerName,
-            routerModel = routerModel,
-            routerIP = routerIP,
-            port = port,
-            useHttps = useHttps,
-            username = username,
-            encryptedCredentials = encrypted,
-            integrationType = integrationType,
-            connectionStatus = connectionStatus,
-            supportsNativeScheduling = supportsNativeScheduling,
-            nativeSchedulingActive = nativeSchedulingActive,
-            customOffEndpoint = customOffEndpoint,
-            customOnEndpoint = customOnEndpoint,
-            remoteManagementEnabled = remoteManagementEnabled,
-            remoteHost = remoteHost,
-            remotePort = remotePort,
-            remoteUseHttps = remoteUseHttps,
-            lastCheckedAt = System.currentTimeMillis()
-        )
-        val rowId = routerDao.upsertRouter(entity)
-        return entity.copy(id = if (existingId > 0) existingId else rowId.toInt())
-    }
-
-    suspend fun getPrimaryRouter(): RouterEntity? = routerDao.getPrimaryRouter()
-
-    fun decryptRouterPassword(router: RouterEntity): String {
-        if (router.encryptedCredentials.isEmpty()) return ""
-        return runCatching { cipher.decrypt(router.encryptedCredentials) }.getOrDefault("")
-    }
-
-    suspend fun updateRouterConnectionStatus(id: Int, status: RouterConnectionStatus) {
-        routerDao.updateConnectionStatus(id, status, System.currentTimeMillis())
-    }
-
-    suspend fun deleteRouterCredentials() {
-        routerDao.deleteAll()
     }
 
     suspend fun getTodayPrayerTimes(timezoneId: String): DailyPrayerTimesEntity? {
@@ -244,47 +187,13 @@ class WiFiKillerRepository(
         runCatching { ZoneId.of(timezoneId) }.getOrElse { ZoneId.of("Asia/Dhaka") }
 
     companion object {
-        fun defaultSchedules(): List<PrayerScheduleEntity> = listOf(
-            PrayerScheduleEntity(
-                id = PrayerName.FAJR.order,
-                prayerName = PrayerName.FAJR,
-                enabled = true,
-                disconnectOffset = 0,
-                reconnectDuration = 20,
-                selectedWifiBands = "BAND_2_4_GHZ,BAND_5_GHZ"
-            ),
-            PrayerScheduleEntity(
-                id = PrayerName.DHUHR.order,
-                prayerName = PrayerName.DHUHR,
-                enabled = true,
-                disconnectOffset = 0,
-                reconnectDuration = 20,
-                selectedWifiBands = "BAND_2_4_GHZ,BAND_5_GHZ"
-            ),
-            PrayerScheduleEntity(
-                id = PrayerName.ASR.order,
-                prayerName = PrayerName.ASR,
-                enabled = true,
-                disconnectOffset = 0,
-                reconnectDuration = 20,
-                selectedWifiBands = "BAND_2_4_GHZ,BAND_5_GHZ"
-            ),
-            PrayerScheduleEntity(
-                id = PrayerName.MAGHRIB.order,
-                prayerName = PrayerName.MAGHRIB,
-                enabled = true,
-                disconnectOffset = 0,
-                reconnectDuration = 15,
-                selectedWifiBands = "BAND_2_4_GHZ,BAND_5_GHZ"
-            ),
-            PrayerScheduleEntity(
-                id = PrayerName.ISHA.order,
-                prayerName = PrayerName.ISHA,
-                enabled = true,
-                disconnectOffset = 0,
-                reconnectDuration = 25,
-                selectedWifiBands = "BAND_2_4_GHZ,BAND_5_GHZ"
-            )
-        )
+        fun defaultSchedules(): List<PrayerScheduleEntity> =
+            PrayerName.entries.sortedBy { it.order }.map { prayer ->
+                PrayerScheduleEntity(
+                    id = prayer.order,
+                    prayerName = prayer,
+                    enabled = true
+                )
+            }
     }
 }

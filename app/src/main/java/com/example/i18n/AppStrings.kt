@@ -4,67 +4,31 @@ import com.example.data.db.AppLanguage
 import com.example.data.db.AsrMethodOption
 import com.example.data.db.CalculationMethodOption
 import com.example.data.db.PrayerName
-import com.example.data.db.RouterConnectionStatus
-import com.example.data.db.RouterIntegrationType
-import com.example.data.db.WifiBand
 
 object AppStrings {
-    fun prayerName(prayer: PrayerName, lang: AppLanguage): String = when (lang) {
-        AppLanguage.BENGALI -> when (prayer) {
-            PrayerName.FAJR -> "ফজর"
-            PrayerName.DHUHR -> "যোহর"
-            PrayerName.ASR -> "আসর"
-            PrayerName.MAGHRIB -> "মাগরিব"
-            PrayerName.ISHA -> "ইশা"
+    fun prayerName(
+        prayer: PrayerName,
+        lang: AppLanguage,
+        isFridayJumuah: Boolean = false
+    ): String = when (lang) {
+        AppLanguage.BENGALI -> when {
+            isFridayJumuah && prayer == PrayerName.DHUHR -> "জুমুআ"
+            prayer == PrayerName.FAJR -> "ফজর"
+            prayer == PrayerName.DHUHR -> "যোহর"
+            prayer == PrayerName.ASR -> "আসর"
+            prayer == PrayerName.MAGHRIB -> "মাগরিব"
+            prayer == PrayerName.ISHA -> "ইশা"
+            else -> ""
         }
-        AppLanguage.ENGLISH -> when (prayer) {
-            PrayerName.FAJR -> "Fajr"
-            PrayerName.DHUHR -> "Dhuhr"
-            PrayerName.ASR -> "Asr"
-            PrayerName.MAGHRIB -> "Maghrib"
-            PrayerName.ISHA -> "Isha"
+        AppLanguage.ENGLISH -> when {
+            isFridayJumuah && prayer == PrayerName.DHUHR -> "Jumu'ah"
+            prayer == PrayerName.FAJR -> "Fajr"
+            prayer == PrayerName.DHUHR -> "Dhuhr"
+            prayer == PrayerName.ASR -> "Asr"
+            prayer == PrayerName.MAGHRIB -> "Maghrib"
+            prayer == PrayerName.ISHA -> "Isha"
+            else -> ""
         }
-    }
-
-    fun prayerPossessiveBn(prayer: PrayerName): String = when (prayer) {
-        PrayerName.FAJR -> "ফজরের"
-        PrayerName.DHUHR -> "যোহরের"
-        PrayerName.ASR -> "আসরের"
-        PrayerName.MAGHRIB -> "মাগরিবের"
-        PrayerName.ISHA -> "ইশার"
-    }
-
-    fun integrationLabel(type: RouterIntegrationType, lang: AppLanguage): String = when (type) {
-        RouterIntegrationType.OPENWRT_UBUS -> "OpenWrt (ubus RPC)"
-        RouterIntegrationType.MIKROTIK_API -> "MikroTik (RouterOS API)"
-        RouterIntegrationType.TENDA_LOCAL -> if (lang == AppLanguage.BENGALI) "Tenda (লোকাল ওয়েব)" else "Tenda (Local Web)"
-        RouterIntegrationType.TPLINK_LOCAL -> if (lang == AppLanguage.BENGALI) "TP-Link (লোকাল ওয়েব)" else "TP-Link (Local Web)"
-        RouterIntegrationType.CUSTOM_HTTP_API -> if (lang == AppLanguage.BENGALI) "অন্যান্য রাউটার / কাস্টম API" else "Other Router / Custom API"
-    }
-
-    fun connectionStatusLabel(status: RouterConnectionStatus, lang: AppLanguage): String = when (lang) {
-        AppLanguage.BENGALI -> when (status) {
-            RouterConnectionStatus.NOT_CONFIGURED -> "সেটআপ বাকি"
-            RouterConnectionStatus.CONNECTED -> "সংযুক্ত"
-            RouterConnectionStatus.AUTH_FAILED -> "পাসওয়ার্ড ভুল"
-            RouterConnectionStatus.UNREACHABLE -> "রাউটার পাওয়া যায়নি"
-            RouterConnectionStatus.UNSUPPORTED -> "অসমর্থিত রাউটার"
-            RouterConnectionStatus.UNKNOWN -> "অজানা অবস্থা"
-        }
-        AppLanguage.ENGLISH -> when (status) {
-            RouterConnectionStatus.NOT_CONFIGURED -> "Not Configured"
-            RouterConnectionStatus.CONNECTED -> "Connected"
-            RouterConnectionStatus.AUTH_FAILED -> "Auth Failed"
-            RouterConnectionStatus.UNREACHABLE -> "Unreachable"
-            RouterConnectionStatus.UNSUPPORTED -> "Unsupported"
-            RouterConnectionStatus.UNKNOWN -> "Unknown"
-        }
-    }
-
-    fun bandLabel(band: WifiBand, lang: AppLanguage): String = when (band) {
-        WifiBand.BAND_2_4_GHZ -> "2.4 GHz"
-        WifiBand.BAND_5_GHZ -> "5 GHz"
-        WifiBand.GUEST_WIFI -> if (lang == AppLanguage.BENGALI) "গেস্ট WiFi" else "Guest WiFi"
     }
 
     fun calcMethodLabel(method: CalculationMethodOption): String = when (method) {
